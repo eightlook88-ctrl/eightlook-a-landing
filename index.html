@@ -481,6 +481,25 @@
     };
     var DEFAULT_MSG = 'السلام عليكم، أبغى عرض سعر لكاميرات المراقبة.';
 
+    // إعلانات المنصات: الرسالة تذكر المنصة والباقة (حسب utm_campaign) حتى يعرف موظف المبيعات
+    // من أي حملة جاء العميل. الحملة بلا باقة معروفة تذكر المنصة فقط.
+    var PLATFORM_NAMES = { tiktok: 'تيك توك', snapchat: 'سناب شات', snap: 'سناب شات' };
+    var CAMPAIGN_PACKAGES = [
+      { prefix: 'unv950',        label: 'باقة 950 ريال (كاميرتين يونيفيو)' },
+      { prefix: 'unv1400',       label: 'باقة 1400 ريال (4 كاميرات يونيفيو)' },
+      { prefix: 'home_pkg_1500', label: 'باقة 1500 ريال (4 كاميرات هيكفيجن)' }
+    ];
+    function platformMessage(src, campaign) {
+      var name = PLATFORM_NAMES[src];
+      if (!name) return null;
+      for (var i = 0; i < CAMPAIGN_PACKAGES.length; i++) {
+        if (campaign.indexOf(CAMPAIGN_PACKAGES[i].prefix) === 0) {
+          return 'السلام عليكم، جاي من ' + name + ' – ' + CAMPAIGN_PACKAGES[i].label + '، وأبغى التفاصيل.';
+        }
+      }
+      return 'السلام عليكم، جاي من ' + name + '، وأبغى عرض سعر لكاميرات المراقبة.';
+    }
+
     function dbg() {
       if (DEBUG && window.console) console.log.apply(console, ['[EL]'].concat([].slice.call(arguments)));
     }
@@ -636,6 +655,8 @@
     function buildMessage(u) {
       var src = (u.utm_source || '').toLowerCase();
       var content = (u.utm_content || '').toLowerCase();
+      var platformMsg = platformMessage(src, (u.utm_campaign || '').toLowerCase());
+      if (platformMsg) return platformMsg;                              // تيك توك / سناب: المنصة + الباقة
       if (!MESSAGES.hasOwnProperty(src)) return DEFAULT_MSG;           // مصدر غير معروف
       if (MESSAGES[src].hasOwnProperty(content)) return MESSAGES[src][content];
       return MESSAGES[src].general;                                     // مصدر معروف بدون محتوى معروف

@@ -22,163 +22,319 @@
 <meta property="og:title" content="أنظمة المراقبة للمنشآت في الرياض | نظرة ثمانية">
 <meta property="og:description" content="أنظمة كاميرات المراقبة للشركات والمستودعات والمصانع والمكاتب والمعارض في الرياض: معاينة مجانية للموقع، وعرض سعر مفصّل بالبنود خلال 24 ساعة، وضمان سنتين على الأجهزة و6 أشهر على التركيب.">
 <meta property="og:url" content="https://eightlook-a.com/business/">
-<meta property="og:image" content="https://eightlook-a.com/business/img/w1.webp">
+<meta property="og:image" content="https://eightlook-a.com/business/img/og-facade.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="theme-color" content="#111111">
 <link rel="icon" href="img/logo.webp">
+<link rel="preload" as="image" href="img/h-facade-960.webp" imagesrcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" imagesizes="(max-width:900px) 100vw, 480px" type="image/webp" fetchpriority="high">
 <style>
-:root{--o:#F48C2C;--od:#D9741A;--os:#FFF3E8;--k:#111;--w:#fff;--g:#6B6B6B;--line:#ECECEC;--bg:#F6F6F6;--wa:#25D366}
+/* هوية نظرة ثمانية: برتقالي #F48C2C + أسود #111 + خطوط النظام (نفس صفحة الأفراد) */
+:root{--o:#F48C2C;--od:#D9741A;--ot:#A85400;--os:#FFF3E8;--k:#111;--k2:#1B1B1B;--k3:#262626;--w:#fff;--g:#5F5F5F;--line:#E6E6E6;--bg:#F6F6F6;--wa:#25D366;--r:14px}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{margin:0;font:16px/1.75 "Segoe UI",Tahoma,Arial,sans-serif;background:var(--w);color:var(--k)}
-img{max-width:100%;display:block}
-.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
-.bar{background:var(--k);color:#fff;position:sticky;top:0;z-index:5}
-.bar .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;padding-bottom:10px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700}
-.brand img{width:38px;height:38px;border-radius:50%}
-.brand small{display:block;font-weight:400;font-size:12px;color:#bbb}
-.bar .acts{display:flex;gap:8px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:700;text-decoration:none;border:0;cursor:pointer;min-height:48px;padding:0 20px;font-size:16px;font-family:inherit}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+.wrap{max-width:1140px;margin:0 auto;padding:0 20px}
+.skip{position:absolute;inset-inline-start:-999px;top:0;background:var(--o);color:#111;padding:8px 14px;z-index:9;font-weight:700}
+.skip:focus{inset-inline-start:8px}
+
+/* أزرار */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;font-weight:700;text-decoration:none;border:0;cursor:pointer;min-height:52px;padding:0 22px;font-size:16px;font-family:inherit;border-radius:12px;transition:transform .12s ease,filter .12s ease}
+.btn:hover{filter:brightness(1.06)}.btn:active{transform:translateY(1px)}
+.btn svg{width:20px;height:20px;flex:none}
 .btn.wa{background:var(--wa);color:#06290f}
 .btn.call{background:var(--o);color:#111}
-.btn.ghost{background:transparent;color:#fff;border:1px solid #ffffff55}
-.bar .btn{min-height:40px;padding:0 14px;font-size:14px}
+
+/* الشريط العلوي */
+.bar{background:rgba(17,17,17,.96);color:#fff;position:sticky;top:0;z-index:5;border-bottom:1px solid #ffffff14;backdrop-filter:saturate(1.2) blur(6px)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;padding-bottom:10px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;line-height:1.3}
+.brand img{width:40px;height:40px;border-radius:50%;background:#fff}
+.brand small{display:block;font-weight:400;font-size:12px;color:#bdbdbd}
+.bar .acts{display:flex;gap:8px}
+.bar .btn{min-height:42px;padding:0 14px;font-size:14px;border-radius:10px}
 @media(max-width:640px){.bar .acts .call{display:none}}
-.hero{background:var(--k);color:#fff;overflow:hidden}
-.hero .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:36px;align-items:center;padding-top:44px;padding-bottom:48px}
-@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
-.kicker{color:var(--o);font-weight:700;font-size:14px;letter-spacing:.02em}
-.hero h1{font-size:clamp(30px,4.8vw,48px);line-height:1.2;margin:6px 0 14px}
+
+/* الواجهة */
+.hero{background:radial-gradient(1100px 520px at 90% -10%,#F48C2C24,transparent 60%),var(--k);color:#fff;overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:44px;align-items:stretch;padding-top:52px;padding-bottom:60px}
+.kicker{display:inline-flex;align-items:center;gap:8px;color:var(--o);font-weight:700;font-size:14px;background:#F48C2C14;border:1px solid #F48C2C40;padding:4px 12px;border-radius:999px}
+.kicker::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--o)}
+.hero h1{font-size:clamp(29px,3.5vw,44px);line-height:1.25;margin:16px 0 14px;letter-spacing:-.01em;text-wrap:balance}
 .hero h1 em{font-style:normal;color:var(--o)}
-.hero p{color:#cfcfcf;font-size:18px;max-width:52ch;margin:0 0 18px}
-.pick{margin:0 0 16px}
-.pick b{display:block;font-size:14px;color:#bbb;margin-bottom:6px;font-weight:400}
+.lead{color:#d6d6d6;font-size:18px;max-width:52ch;margin:0 0 20px}
+.band{display:none;margin:0 0 16px;border-radius:12px;overflow:hidden;position:relative;background:var(--k3)}
+.band img{width:100%;aspect-ratio:16/9;max-height:190px;object-fit:cover;object-position:50% 45%}
+.band figcaption{position:absolute;bottom:8px;inset-inline-start:8px;background:#111d;color:#fff;font-size:12px;padding:2px 8px;border-radius:6px}
+.pick{margin:0 0 18px;padding:14px;border:1px solid #ffffff1f;border-radius:var(--r);background:#ffffff08}
+.pick b{display:block;font-size:14px;color:#cfcfcf;margin-bottom:8px;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chips button{font:inherit;font-size:15px;background:transparent;color:#fff;border:1px solid #ffffff44;padding:6px 14px;border-radius:999px;cursor:pointer;min-height:40px}
+.chips button{font:inherit;font-size:15px;background:transparent;color:#fff;border:1px solid #ffffff4d;padding:6px 14px;border-radius:999px;cursor:pointer;min-height:42px}
+.chips button:hover{border-color:#F48C2C99}
 .chips button[aria-pressed=true]{background:var(--o);color:#111;border-color:var(--o);font-weight:700}
 .cta{display:flex;flex-wrap:wrap;gap:10px}
-.cta .btn{flex:1 1 200px;font-size:17px}
-.hero .shot{position:relative}
-.hero .shot img{width:100%;aspect-ratio:4/3;object-fit:cover;border:3px solid var(--o)}
-.hero .shot span{position:absolute;bottom:10px;inset-inline-start:10px;background:#111d;color:#fff;font-size:13px;padding:4px 10px}
+.cta .btn{flex:1 1 220px;font-size:17px;min-height:56px}
+.assure{display:flex;flex-wrap:wrap;gap:6px 18px;margin:16px 0 0;padding:0;list-style:none;color:#cfcfcf;font-size:14px}
+.assure li{display:flex;align-items:center;gap:6px}
+.assure li::before{content:"✓";color:var(--o);font-weight:700}
+/* عمود الصور: صورة رئيسية حادّة + بلاطتان، بارتفاع عمود النص */
+.shots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1.7fr) minmax(0,1fr);gap:10px;min-height:440px}
+.shots figure{margin:0;position:relative;border-radius:var(--r);overflow:hidden;background:var(--k3)}
+.shots img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shots .big{grid-column:1/-1;box-shadow:0 0 0 3px var(--o)}
+.shots .big img{object-position:50% 45%}
+.shots figcaption{position:absolute;bottom:10px;inset-inline-start:10px;background:#111e;color:#fff;font-size:13px;padding:4px 10px;border-radius:8px}
+.shots .sm figcaption{font-size:12px;bottom:8px;inset-inline-start:8px;padding:2px 8px}
+@media(max-width:900px){
+ .hero .wrap{grid-template-columns:minmax(0,1fr);gap:0;padding-top:16px;padding-bottom:28px}
+ .hero h1{margin:10px 0 10px}
+ .band{display:block;margin-bottom:12px}
+ .band img{max-height:172px}
+ .shots{display:none}
+ .lead{font-size:16.5px;margin-bottom:12px;line-height:1.65}
+ .pick{padding:12px;margin-bottom:14px}
+ .pick b{margin-bottom:6px}
+ .chips{gap:6px}
+ .chips button{min-height:40px;padding:5px 13px}
+ .cta{gap:8px}
+}
+
+/* شريط الثقة */
 .proof{background:var(--o);color:#111}
-.proof .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
-@media(max-width:760px){.proof .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.proof div{padding:18px 14px;border-inline-start:1px solid #00000022}
+.proof .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:760px){.proof .wrap{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}}
+.proof div{padding:18px 16px;border-inline-start:1px solid #00000022}
+.proof div:first-child{border-inline-start:0}
+@media(max-width:760px){.proof div{border-top:1px solid #00000018}.proof div:nth-child(odd){border-inline-start:0}}
 .proof b{display:block;font-size:26px;line-height:1.2}
 .proof span{font-size:14px}
-section{padding:56px 0}
+
+/* أقسام عامة */
+section{padding:84px 0}
+@media(max-width:900px){section{padding:56px 0}}
+@media(max-width:640px){section{padding:48px 0}}
 section.alt{background:var(--bg)}
-h2{font-size:clamp(24px,3.2vw,32px);margin:0 0 6px;line-height:1.3}
-.sub{color:var(--g);margin:0 0 24px;max-width:66ch}
-.sect{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-@media(max-width:860px){.sect{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.sect div{background:#fff;border:1px solid var(--line);border-top:4px solid var(--o);padding:16px}
-.sect h3{margin:0 0 4px;font-size:18px}.sect p{margin:0;color:var(--g);font-size:14px}
-.work{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-@media(max-width:760px){.work{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.work figure{margin:0;background:#fff;border:1px solid var(--line)}
-.work img{width:100%;aspect-ratio:4/3;object-fit:cover}
-.work figcaption{font-size:13px;color:var(--g);padding:8px 10px}
-.svc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-@media(max-width:860px){.svc{grid-template-columns:minmax(0,1fr)}}
-.svc div{border:1px solid var(--line);padding:18px;background:#fff}
-.svc h3{margin:0 0 6px}.svc ul{margin:0;padding-inline-start:18px;color:#333;font-size:15px}
-.svc .main{border:2px solid var(--k)}
-.tag{font-size:12px;background:var(--k);color:#fff;padding:1px 8px;margin-inline-start:6px;vertical-align:middle}
-.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--line);counter-reset:s}
-@media(max-width:760px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.steps div{background:#fff;padding:16px;counter-increment:s}
-.steps div::before{content:counter(s);display:inline-grid;place-items:center;width:32px;height:32px;background:var(--o);font-weight:700;margin-bottom:6px}
-.steps b{display:block}.steps span{color:var(--g);font-size:14px}
-details{border-bottom:1px solid var(--line);padding:12px 0}
-summary{font-weight:700;cursor:pointer}
-details p{margin:8px 0 0;color:#333}
+.eyebrow{color:var(--ot);letter-spacing:.02em;font-weight:700;font-size:14px;margin:0 0 4px}
+h2{font-size:clamp(24px,3.2vw,34px);margin:0 0 10px;line-height:1.3;text-wrap:balance}
+.sub{color:var(--g);margin:0 0 32px;max-width:62ch}
+
+/* القطاعات */
+.sect{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:900px){.sect{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.sect{grid-template-columns:minmax(0,1fr);gap:10px}.sect article{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;padding:14px}.sect .ico{grid-row:span 2;margin:0}}
+.sect article{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.ico{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--os);color:var(--od);margin-bottom:10px}
+.ico svg{width:24px;height:24px}
+.sect h3{margin:0 0 4px;font-size:18px}.sect p{margin:0;color:var(--g);font-size:14.5px}
+.also{margin:16px 0 0;color:var(--g);font-size:14.5px}
+.also b{color:var(--k)}
+
+/* أعمالنا */
+.work{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.work figure{margin:0;position:relative;border-radius:var(--r);overflow:hidden;background:var(--k3)}
+.work img{width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .4s ease}
+.work figure:hover img{transform:scale(1.03)}
+.work .feat{grid-column:span 2;grid-row:span 2}
+.work .feat img{position:absolute;inset:0;height:100%;aspect-ratio:auto}
+.work figcaption{position:absolute;inset:auto 0 0 0;padding:40px 14px 12px;background:linear-gradient(to top,rgba(0,0,0,.9),rgba(0,0,0,.65) 55%,transparent);color:#fff;font-size:13.5px;line-height:1.5}
+.work figcaption b{display:block;font-size:15px}
+.work .feat figcaption{padding:70px 20px 18px;font-size:15px}
+.work .feat figcaption b{font-size:20px}
+.work .cat{display:inline-block;font-size:11.5px;font-weight:700;color:#111;background:var(--o);border-radius:999px;padding:0 8px;margin-bottom:4px}
+.work .desc{display:block;color:#e6e6e6}
+.work figure:not(.feat) .desc{display:none}
+@media(max-width:900px){.work{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.work{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.work .feat{grid-row:auto}.work .feat img{position:static;aspect-ratio:4/3}.work figcaption{padding:28px 10px 8px;font-size:12.5px}.work figcaption b{font-size:13.5px}.work .feat figcaption{padding:44px 14px 12px}.work .feat figcaption b{font-size:17px}}
+.note{margin:14px 0 0;font-size:13.5px;color:var(--g)}
+
+/* ماذا تستلم */
+.svc{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:900px){.svc{grid-template-columns:minmax(0,1fr)}}
+.svc article{border:1px solid var(--line);border-radius:var(--r);padding:20px;background:#fff}
+.svc .main{background:var(--k);color:#fff;border-color:var(--k)}
+.svc .main ul{color:#dedede}
+.svc h3{margin:0 0 8px;font-size:19px}
+.svc ul{margin:0;padding:0;list-style:none;color:#333;font-size:15px}
+.svc li{padding:5px 0;padding-inline-start:22px;position:relative}
+.svc li::before{content:"";position:absolute;inset-inline-start:0;top:14px;width:10px;height:10px;border-radius:3px;background:var(--o)}
+.tag{font-size:12px;background:var(--o);color:#111;padding:2px 10px;margin-inline-start:6px;vertical-align:middle;border-radius:999px;font-weight:700}
+
+/* لماذا نحن (للإدارة) */
+.dark{position:relative;color:#fff;background:#0c0c0c;overflow:hidden;isolation:isolate}
+.dark .bgimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.dark::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,rgba(10,10,10,.86) 0%,rgba(10,10,10,.92) 55%,rgba(10,10,10,.95) 100%)}
+.dark .eyebrow{color:var(--o)}
+.dark h2{color:#fff}
+.dark .sub{color:#d4d4d4}
+.why{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+@media(max-width:900px){.why{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.why{grid-template-columns:minmax(0,1fr)}}
+.why div{border-top:3px solid var(--o);padding:16px 4px 0}
+.why b{display:block;font-size:18px;margin-bottom:4px;color:#fff}
+.why span{color:#d9d9d9;font-size:15px}
+
+/* الخطوات */
+.tl{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;position:relative;counter-reset:s}
+.tl::before{content:"";position:absolute;top:28px;left:12.5%;right:12.5%;height:2px;background:repeating-linear-gradient(90deg,var(--o) 0 10px,transparent 10px 18px)}
+.tl li{position:relative;text-align:center;counter-increment:s}
+.tl .num{position:relative;z-index:1;display:grid;place-items:center;width:56px;height:56px;margin:0 auto 14px;border-radius:50%;background:var(--k);color:var(--o);font-weight:800;font-size:22px;box-shadow:0 0 0 6px #fff,0 0 0 7px var(--line)}
+.tl .num::before{content:counter(s)}
+.tl li:last-child .num{background:var(--o);color:#111}
+.tl b{display:block;font-size:18px;margin-bottom:4px}
+.tl span:not(.num){color:var(--g);font-size:15px}
+.tl-note{margin:32px auto 0;max-width:720px;text-align:center;background:var(--os);border:1px solid #F48C2C40;border-radius:12px;padding:14px 18px;color:#3b2a16}
+@media(max-width:760px){.tl{grid-template-columns:minmax(0,1fr);gap:18px}.tl::before{top:28px;bottom:28px;left:auto;right:27px;width:2px;height:auto;background:repeating-linear-gradient(180deg,var(--o) 0 10px,transparent 10px 18px)}.tl li{display:grid;grid-template-columns:56px minmax(0,1fr);column-gap:14px;text-align:start;align-items:center}.tl .num{margin:0}}
+.brands{padding:52px 0;text-align:center}
+.brands .sub,.brands h2{margin-inline:auto}
+.marks{list-style:none;margin:22px 0 16px;padding:0;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px 56px}
+.marks li{font:700 26px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.16em;color:#666;direction:ltr}
+.bnote{margin:0 auto;max-width:60ch;color:var(--g);font-size:14px}
+@media(max-width:640px){.marks{gap:14px 28px}.marks li{font-size:20px}}
+
+/* الأسئلة */
+.faq{max-width:820px}
+details{border:1px solid var(--line);border-radius:12px;padding:0 16px;margin-bottom:10px;background:#fff}
+summary{font-weight:700;cursor:pointer;padding:14px 0;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--od);font-size:22px;line-height:1}
+details[open] summary::after{content:"−"}
+details p{margin:0 0 14px;color:#333}
+
+/* الختام */
 .final{background:var(--k);color:#fff;text-align:center}
-.final h2{color:#fff}.final p{color:#cfcfcf}
-.final .cta{justify-content:center;max-width:620px;margin:0 auto}
-footer{background:#000;color:#999;font-size:13px;padding:18px 0;text-align:center}
-.dock{display:none;position:fixed;bottom:0;left:0;right:0;z-index:6;gap:0}
-.dock .btn{flex:1;min-height:56px;border-radius:0}
-@media(max-width:640px){.dock{display:flex}body{padding-bottom:56px}}
+.final h2{color:#fff}.final p{color:#d0d0d0;margin:0 0 22px}
+.final .cta{justify-content:center;max-width:640px;margin:0 auto}
+footer{background:#000;color:#a8a8a8;font-size:13.5px;padding:22px 0 24px;text-align:center;line-height:1.9}
+footer b{color:#fff}
+
+/* شريط الجوال */
+.dock{display:none;position:fixed;bottom:0;left:0;right:0;z-index:6;gap:0;box-shadow:0 -6px 20px #0003}
+.dock .btn{flex:1;min-height:58px;border-radius:0;font-size:17px}
+@media(max-width:640px){.dock{display:flex}body{padding-bottom:58px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
 <header class="bar"><div class="wrap">
-<div class="brand"><img src="img/logo.webp" alt="شعار نظرة ثمانية"><div>نظرة ثمانية<small>حلول المراقبة للمنشآت · الرياض</small></div></div>
+<div class="brand"><img src="img/logo.webp" alt="شعار نظرة ثمانية" width="40" height="40"><div>نظرة ثمانية<small>أنظمة المراقبة للمنشآت · الرياض</small></div></div>
 <div class="acts"><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصل الآن</a><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">واتساب</a></div>
 </div></header>
 
+<main id="main">
 <div class="hero"><div class="wrap">
 <div>
-<div class="kicker">للشركات والمستودعات والمصانع والمكاتب</div>
-<h1>نظام مراقبة <em>مصمَّم لمنشأتك</em>، من المعاينة حتى التسليم</h1>
-<p>نصمّم ونورّد ونركّب أنظمة كاميرات المراقبة للمنشآت في الرياض. معاينة مجانية للموقع، وعرض سعر مفصّل بالبنود خلال 24 ساعة.</p>
+<span class="kicker">للشركات والمستودعات والمصانع والمكاتب</span>
+<h1>نظام مراقبة <em>مصمَّم لمنشأتك</em>،<br> من المعاينة حتى التسليم</h1>
+<figure class="band"><img src="img/h-facade-960.webp" srcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" sizes="(max-width:900px) 100vw, 480px" alt="كاميرا قبة مثبّتة على واجهة مبنى حجرية، من تركيب نفّذه فريقنا" width="960" height="640" fetchpriority="high"><figcaption>من تنفيذ فريقنا</figcaption></figure>
+<p class="lead">نصمّم ونورّد ونركّب أنظمة كاميرات المراقبة للمنشآت في الرياض. معاينة مجانية للموقع، وعرض سعر مفصّل بالبنود خلال 24 ساعة.</p>
 <div class="pick"><b>نوع منشأتك (اختياري، يختصر المحادثة):</b>
 <div class="chips" id="chips">
 <button type="button" aria-pressed="false">مستودع</button><button type="button" aria-pressed="false">مصنع</button><button type="button" aria-pressed="false">شركة / مكتب</button><button type="button" aria-pressed="false">معرض</button><button type="button" aria-pressed="false">مطعم</button><button type="button" aria-pressed="false">عيادة</button><button type="button" aria-pressed="false">ورشة</button>
 </div></div>
-<div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">اطلب معاينة عبر واتساب</a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصل بمهندس المبيعات</a></div>
+<div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3Z"/></svg>اطلب معاينة عبر واتساب</a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2Z"/></svg>اتصل بمهندس المبيعات</a></div>
+<ul class="assure"><li>معاينة مجانية داخل الرياض</li><li>عرض سعر بالبنود يصلح للاعتماد الداخلي</li><li>فاتورة ضريبية باسم المنشأة</li></ul>
 </div>
-<div class="shot"><img src="img/w1.webp" alt="شاشة مراقبة تعرض مواقف سيارات من تركيب نفّذه فريقنا"><span>من تركيبات فريقنا في الرياض</span></div>
+<div class="shots">
+<figure class="big"><img src="img/h-facade-960.webp" srcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" sizes="(max-width:900px) 100vw, 480px" alt="كاميرا قبة مثبّتة على واجهة مبنى حجرية، من تركيب نفّذه فريقنا" width="960" height="640"><figcaption>من تنفيذ فريقنا في الرياض</figcaption></figure>
+<figure class="sm"><img src="img/t-control-640.webp" alt="غرفة مراقبة بشاشات متعددة، والمحتوى مموّه للخصوصية" width="640" height="640" loading="lazy" decoding="async"><figcaption>غرفة مراقبة</figcaption></figure>
+<figure class="sm"><img src="img/t-rack-480.webp" alt="كابينة أجهزة التسجيل والشبكة مرتبة على رفوف" width="480" height="480" loading="lazy" decoding="async"><figcaption>كابينة التسجيل والشبكة</figcaption></figure>
+</div>
 </div></div>
 
 <div class="proof"><div class="wrap">
-<div><b>+130</b><span>شركة ومؤسسة ومصنع عملاء لنا</span></div>
+<div><b>+130</b><span>منشأة تعاملت معنا</span></div>
 <div><b>مجانية</b><span>معاينة الموقع داخل الرياض</span></div>
 <div><b>24 ساعة</b><span>عرض سعر مفصّل بعد المعاينة</span></div>
 <div><b>سنتان</b><span>ضمان الأجهزة · 6 أشهر للتركيب</span></div>
 </div></div>
 
 <section><div class="wrap">
-<h2>خبرة في منشآت مثل منشأتك</h2>
+<p class="eyebrow">القطاعات</p>
+<h2>حلول مراقبة حسب نوع منشأتك</h2>
 <p class="sub">ركّبنا أنظمة مراقبة لمصانع، وشركات مقاولات، وشركات لوجستية، ومطاعم ومقاهٍ، ومكاتب عقارية وإدارية، ومراكز سيارات.</p>
 <div class="sect">
-<div><h3>مستودعات ولوجستيات</h3><p>تغطية الساحات، وأبواب التحميل، والممرات، والمداخل.</p></div>
-<div><h3>مصانع</h3><p>خطوط الإنتاج، والمخازن، والبوابات، والمحيط الخارجي.</p></div>
-<div><h3>شركات ومكاتب</h3><p>المداخل، والاستقبال، والممرات، ومتابعة الفروع من الجوال.</p></div>
-<div><h3>معارض ومطاعم وعيادات وورش</h3><p>نقاط البيع، والكاشير، والصالات، والمواقف.</p></div>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10"/></svg></div><h3>المستودعات</h3><p>الساحات وأبواب التحميل والممرات، مع تسجيل ترجع له عند أي فقد أو خلاف.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 21V11l5 3V11l5 3V11l5 3V4h3v17H3Z"/></svg></div><h3>المصانع الصغيرة</h3><p>خط الإنتاج والمخزن والبوابة على شاشة واحدة، ومتابعتها من الجوال.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 21V3h10v18M15 9h4v12M3 21h18M8 7h4M8 11h4M8 15h4"/></svg></div><h3>الشركات والمكاتب</h3><p>المداخل والاستقبال والممرات، وكل الفروع على تطبيق واحد.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 9l2-5h14l2 5M3 9h18M3 9v12h18V9M9 21v-6h6v6"/></svg></div><h3>المعارض</h3><p>صالة العرض والكاشير والمدخل والمواقف بصورة واضحة ليلًا ونهارًا.</p></article>
 </div>
+<p class="also">ونخدم أيضًا <b>المطاعم والعيادات والورش</b>: الكاشير والصالات والمداخل.</p>
 </div></section>
 
 <section class="alt"><div class="wrap">
-<h2>من أعمالنا</h2>
-<p class="sub">صور حقيقية من مواقع ركّبها فريقنا الفني، دون أي صور من الإنترنت.</p>
+<p class="eyebrow">من أعمالنا</p>
+<h2>صور حقيقية من مواقع ركّبها فريقنا</h2>
+<p class="sub">غرف تحكم، وكابينات تسجيل مرتبة، وتركيب خارجي نظيف في مواقع بالرياض. كل الصور من تنفيذ فريقنا، دون أي صور من الإنترنت.</p>
 <div class="work">
-<figure><img src="img/w2.webp" alt=""><figcaption>عرض متعدد الكاميرات على شاشة المراقبة</figcaption></figure>
-<figure><img src="img/w3.webp" alt=""><figcaption>كاميرا قبة داخلية في محل تجاري</figcaption></figure>
-<figure><img src="img/w4.webp" alt=""><figcaption>تجهيز الأجهزة قبل التركيب</figcaption></figure>
-<figure><img src="img/w5.webp" alt=""><figcaption>كاميرا خارجية لتغطية المدخل</figcaption></figure>
-<figure><img src="img/w6.webp" alt=""><figcaption>مشاهدة مباشرة لعدة مواقع</figcaption></figure>
-<figure><img src="img/w1.webp" alt=""><figcaption>تغطية مواقف السيارات</figcaption></figure>
+<figure class="feat"><img src="img/g-dome-canopy-1080.webp" srcset="img/g-dome-canopy-640.webp 640w, img/g-dome-canopy-1080.webp 1080w" sizes="(max-width:640px) 92vw, (max-width:900px) 62vw, 560px" alt="كاميرا قبة على عمود داخل منشأة كبيرة مغطاة بمظلة" width="1080" height="810" loading="lazy" decoding="async"><figcaption><span class="cat">منشآت كبيرة</span><b>داخل منشأة مغطاة</b><span class="desc">كاميرا قبة على عمود بارتفاع مناسب.</span></figcaption></figure>
+<figure><img src="img/g-ptz-pole-900.webp" srcset="img/g-ptz-pole-480.webp 480w, img/g-ptz-pole-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا متحركة مثبتة على عمود في موقع خارجي" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">المحيط الخارجي</span><b>كاميرا متحركة على عمود</b><span class="desc">تغطية واسعة للمحيط والساحات.</span></figcaption></figure>
+<figure><img src="img/g-video-wall-900.webp" srcset="img/g-video-wall-480.webp 480w, img/g-video-wall-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="شاشات عرض كبيرة في غرفة مراقبة، والمحتوى مموّه للخصوصية" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">غرف التحكم</span><b>غرفة مراقبة مركزية</b><span class="desc">شاشات متعددة لمتابعة كل المواقع من مكان واحد.</span></figcaption></figure>
+<figure><img src="img/g-ptz-wall-900.webp" srcset="img/g-ptz-wall-480.webp 480w, img/g-ptz-wall-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا متحركة مثبتة على جدار خارجي" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">تركيب خارجي</span><b>كاميرا متحركة PTZ</b><span class="desc">للمساحات الواسعة: تحريك وتقريب عن بُعد.</span></figcaption></figure>
+<figure><img src="img/g-patch-panel-900.webp" srcset="img/g-patch-panel-480.webp 480w, img/g-patch-panel-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="لوحة توصيلات شبكة مرقمة بكابلات مرتبة" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">البنية والتمديدات</span><b>توصيلات منظّمة</b><span class="desc">تمديدات مرقّمة ومرتّبة داخل الكابينة.</span></figcaption></figure>
+<figure><img src="img/g-pole-900.webp" srcset="img/g-pole-480.webp 480w, img/g-pole-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا مثبتة على عمود في ساحة خارجية" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">تركيب خارجي</span><b>تغطية الساحات</b><span class="desc">كاميرا على عمود لتغطية المساحات المفتوحة.</span></figcaption></figure>
+<figure><img src="img/g-nvr-cabinet-900.webp" srcset="img/g-nvr-cabinet-480.webp 480w, img/g-nvr-cabinet-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كابينة جدارية سوداء بباب زجاجي وقفل تحوي جهاز التسجيل" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">البنية والتمديدات</span><b>كابينة جدارية بقفل</b><span class="desc">جهاز التسجيل محمي داخل كابينة مقفلة.</span></figcaption></figure>
+<figure><img src="img/g-canopy-cameras-900.webp" srcset="img/g-canopy-cameras-480.webp 480w, img/g-canopy-cameras-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="ثلاث كاميرات مثبتة أسفل مظلة" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">المداخل والمظلات</span><b>ثلاث كاميرات على حامل واحد</b><span class="desc">تغطية المدخل من أكثر من اتجاه.</span></figcaption></figure>
+<figure><img src="img/g-field-panel-900.webp" srcset="img/g-field-panel-480.webp 480w, img/g-field-panel-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="لوحة كهربائية مفتوحة فيها مزودات طاقة ومحولات شبكة" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">البنية والتمديدات</span><b>لوحة ميدانية</b><span class="desc">تغذية وتوزيع للكاميرات الخارجية.</span></figcaption></figure>
+</div>
+<p class="note">موّهنا محتوى الشاشات وأي أسماء أو لوحات حفاظًا على خصوصية عملائنا.</p>
+</div></section>
+
+<section><div class="wrap">
+<p class="eyebrow">ماذا تستلم</p>
+<h2>تنفيذ متكامل: من التصميم حتى الدعم بعد التسليم</h2>
+<p class="sub">نبدأ بكاميرات المراقبة: تصميم حسب الموقع، توريد، تركيب، وتسليم مع تدريب فريقك.</p>
+<div class="svc">
+<article class="main"><h3>أنظمة كاميرات المراقبة <span class="tag">الأساسية</span></h3><ul><li>كاميرات IP عالية الوضوح مع رؤية ليلية</li><li>تسجيل محفوظ للمدة التي تحتاجها</li><li>كل الفروع على تطبيق واحد في الجوال</li><li>توسعة أو استبدال الأنظمة القديمة</li></ul></article>
+<article><h3>شهادة الاستيفاء</h3><ul><li>نجهّز النظام حسب اشتراطات الموقع والخدمة المطلوبة</li><li>نوضّح المتطلبات أثناء المعاينة</li></ul></article>
+<article><h3>الضمان والدعم الفني</h3><ul><li>ضمان سنتين على الأجهزة و6 أشهر على التركيب</li><li>فريق فني داخل الرياض</li><li>فاتورة ضريبية باسم المنشأة</li></ul></article>
+</div>
+<p class="also" data-optional="extra-services"><b>متوفر أيضًا عند الطلب:</b> الشبكات، والسنترال، وأنظمة التحكم بالدخول.</p>
+</div></section>
+
+<section class="alt brands"><div class="wrap">
+<p class="eyebrow">علامات نركّبها</p>
+<h2>أجهزة من علامات معروفة في المراقبة</h2>
+<ul class="marks" aria-label="علامات الأجهزة التي نوردها ونركّبها"><li lang="en">HIKVISION</li><li lang="en">UNV</li><li lang="en">EZVIZ</li><li lang="en">DAHUA</li></ul>
+<p class="bnote">نورّد ونركّب أجهزة من هذه العلامات، ولسنا وكلاء معتمدين لها. نختار الجهاز المناسب لموقعك أثناء المعاينة.</p>
+</div></section>
+
+<section class="dark"><img class="bgimg" src="img/bg-rack-800.webp" srcset="img/bg-rack-800.webp 800w, img/bg-rack-1600.webp 1600w" sizes="100vw" alt="" width="1600" height="700" loading="lazy" decoding="async"><div class="wrap">
+<p class="eyebrow">لماذا نظرة ثمانية</p>
+<h2>ما يهم إدارة المنشأة</h2>
+<div class="why">
+<div><b>عرض سعر بالبنود</b><span>خلال 24 ساعة بعد المعاينة، يصلح للاعتماد الداخلي.</span></div>
+<div><b>في موعد يناسب دوامكم</b><span>تركيب وتسليم مع تدريب فريقك على الاستخدام.</span></div>
+<div><b>ضمان سنتين + 6 أشهر</b><span>سنتان على الأجهزة، و6 أشهر على أعمال التركيب.</span></div>
+<div><b>دعم فني في الرياض</b><span>فريق فني داخل الرياض، ومكتبنا في ظهرة البديعة يستقبل العملاء من السبت إلى الخميس.</span></div>
 </div>
 </div></section>
 
 <section><div class="wrap">
-<h2>ماذا نقدّم للمنشآت</h2>
-<div class="svc">
-<div class="main"><h3>أنظمة كاميرات المراقبة <span class="tag">الأساسية</span></h3><ul><li>كاميرات IP عالية الوضوح مع رؤية ليلية</li><li>تسجيل محفوظ للمدة التي تحتاجها</li><li>كل الفروع على تطبيق واحد في الجوال</li><li>توسعة أو استبدال الأنظمة القديمة</li></ul></div>
-<div><h3>شهادة الاستيفاء</h3><ul><li>نجهّز النظام حسب اشتراطات الموقع والخدمة المطلوبة</li><li>نوضّح المتطلبات أثناء المعاينة</li></ul></div>
-<div><h3>الصيانة والدعم</h3><ul><li>ضمان سنتين على الأجهزة و6 أشهر على التركيب</li><li>فريق فني داخل الرياض</li><li>فاتورة ضريبية باسم المنشأة</li></ul></div>
-</div>
+<p class="eyebrow">خطوات العمل</p>
+<h2>من المعاينة حتى التسليم</h2>
+<p class="sub">أربع خطوات واضحة، وتعرف التكلفة بالبنود قبل أي التزام.</p>
+<ol class="tl">
+<li><span class="num" aria-hidden="true"></span><div><b>تواصل</b><span>واتساب أو اتصال، ونحدد موعد المعاينة.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b>معاينة مجانية</b><span>فني يزور الموقع داخل الرياض ويحدد الاحتياج.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b>عرض سعر بالبنود</b><span>خلال 24 ساعة، يصلح للاعتماد الداخلي.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b>تركيب وتسليم وتدريب</b><span>في موعد يناسب دوامكم، مع تدريب فريقك.</span></div></li>
+</ol>
+<p class="tl-note"><b>بعد التسليم:</b> ضمان سنتين على الأجهزة و6 أشهر على التركيب، ودعم فني داخل الرياض.</p>
 </div></section>
 
-<section class="alt"><div class="wrap">
-<h2>كيف نعمل</h2>
-<div class="steps">
-<div><b>تواصل</b><span>واتساب أو اتصال</span></div>
-<div><b>معاينة مجانية</b><span>فني يزور الموقع ويحدد الاحتياج</span></div>
-<div><b>عرض سعر بالبنود</b><span>خلال 24 ساعة، يصلح للاعتماد الداخلي</span></div>
-<div><b>تركيب وتسليم</b><span>في موعد يناسب دوامكم، مع تدريب فريقك</span></div>
-</div>
-</div></section>
-
-<section><div class="wrap" style="max-width:820px">
+<section class="alt"><div class="wrap faq">
+<p class="eyebrow">أسئلة شائعة</p>
 <h2>أسئلة المنشآت</h2>
 <details><summary>هل المعاينة مجانية؟</summary><p>نعم، داخل الرياض.</p></details>
 <details><summary>هل تقدمون شهادة الاستيفاء؟</summary><p>نعم، حسب اشتراطات الموقع والخدمة المطلوبة، ونوضّح المتطلبات أثناء المعاينة.</p></details>
 <details><summary>هل يمكن متابعة أكثر من فرع؟</summary><p>نعم، كل الفروع على تطبيق واحد في الجوال.</p></details>
 <details><summary>هل تُصدرون فاتورة ضريبية باسم المنشأة؟</summary><p>نعم.</p></details>
 <details><summary>ماذا يشمل الضمان؟</summary><p>سنتان على الأجهزة، و6 أشهر على أعمال التركيب.</p></details>
+<details><summary>متى يمكن زيارة المكتب؟</summary><p>من السبت إلى الخميس، في مكتبنا بظهرة البديعة في الرياض.</p></details>
 </div></section>
 
 <section class="final"><div class="wrap">
@@ -186,8 +342,9 @@ footer{background:#000;color:#999;font-size:13px;padding:18px 0;text-align:cente
 <p>تواصل الآن ونحدد موعد المعاينة.</p>
 <div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">اطلب معاينة عبر واتساب</a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصل الآن</a></div>
 </div></section>
+</main>
 
-<footer>نظرة ثمانية · الرياض · مكتب ظهرة البديعة يستقبل العملاء</footer>
+<footer><b>نظرة ثمانية</b> · أنظمة المراقبة للمنشآت · الرياض<br>مكتب ظهرة البديعة يستقبل العملاء · من السبت إلى الخميس</footer>
 <div class="dock"><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصال</a><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">واتساب</a></div>
 <script>
 (function () {

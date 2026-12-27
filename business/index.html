@@ -28,7 +28,23 @@
 <meta name="theme-color" content="#111111">
 <link rel="icon" href="img/logo.webp">
 <link rel="preload" as="image" href="img/h-facade-960.webp" imagesrcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" imagesizes="(max-width:900px) 100vw, 480px" type="image/webp" fetchpriority="high">
+<script>
+/* اللغة قبل أول رسم: ?lang= ثم elb_lang ثم العربية (نفس عقد صفحة المخطط) */
+(function () {
+  var l = '';
+  try { l = new URLSearchParams(window.location.search).get('lang') || ''; } catch (e) { l = ''; }
+  if (l !== 'ar' && l !== 'en') { try { l = window.localStorage.getItem('elb_lang') || ''; } catch (e) { l = ''; } }
+  if (l === 'en') {
+    var d = document.documentElement;
+    d.lang = 'en'; d.dir = 'ltr';
+    // يُخفى المحتوى حتى يُبدَّل النص (آخر الصفحة) فلا يظهر العربي ثم يقفز؛ وللأمان يظهر عند DOMContentLoaded مهما حدث
+    d.className += ' i18n-wait';
+    document.addEventListener('DOMContentLoaded', function () { d.className = d.className.replace(' i18n-wait', ''); });
+  }
+})();
+</script>
 <style>
+.i18n-wait body{visibility:hidden}
 /* هوية نظرة ثمانية: برتقالي #F48C2C + أسود #111 + خطوط النظام (نفس صفحة الأفراد) */
 :root{--o:#F48C2C;--od:#D9741A;--ot:#A85400;--os:#FFF3E8;--k:#111;--k2:#1B1B1B;--k3:#262626;--w:#fff;--g:#5F5F5F;--line:#E6E6E6;--bg:#F6F6F6;--wa:#25D366;--r:14px}
 *{box-sizing:border-box;min-width:0}
@@ -215,137 +231,168 @@ footer b{color:#fff}
 .dock .btn{flex:1;min-height:58px;border-radius:0;font-size:17px}
 @media(max-width:640px){.dock{display:flex}body{padding-bottom:58px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+
+/* زر اللغة */
+.lng{font:inherit;font-size:14px;font-weight:700;line-height:1;background:transparent;color:#fff;border:1px solid #ffffff59;border-radius:10px;min-height:42px;padding:0 12px;cursor:pointer;white-space:nowrap}
+.lng:hover{border-color:var(--o)}
+.lng .ls{display:none}
+@media(max-width:640px){.lng{padding:0 9px;min-width:40px}.lng .lf{display:none}.lng .ls{display:inline}.bar .wrap{gap:8px}.bar .acts{gap:6px}}
+@media(max-width:400px){.lng{padding:0 6px;min-width:34px;font-size:13px}.bar .acts{gap:4px}.bar .wa{padding:0 10px}.brand{gap:8px}}
+
+/* مدخل المخطط الذكي: مخفي ما دام PLANNER_LIVE = false */
+.plan{padding:44px 0;background:var(--os);border-top:1px solid #F48C2C33}
+.plan .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 28px}
+.plan h2{margin:0 0 4px;font-size:clamp(21px,2.6vw,28px)}
+.plan p{margin:0;color:#3b2a16;max-width:60ch}
+.plan .btn{background:var(--k);color:#fff}
+.plan .btn svg{width:18px;height:18px}
+[dir=ltr] .plan .btn svg{transform:scaleX(-1)}
+
+/* الإنجليزية (LTR): خط النظام وعكس ما لا تعكسه الخصائص المنطقية */
+html[lang=en] body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.65}
+html[lang=en] .hero h1{letter-spacing:-.015em}
+html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
+[dir=ltr] .hero{background:radial-gradient(1100px 520px at 10% -10%,#F48C2C24,transparent 60%),var(--k)}
+[dir=ltr] .dark::before{background:linear-gradient(260deg,rgba(10,10,10,.86) 0%,rgba(10,10,10,.92) 55%,rgba(10,10,10,.95) 100%)}
+@media(max-width:760px){[dir=ltr] .tl::before{right:auto;left:27px}}
 </style>
 </head>
 <body>
-<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+<a class="skip" href="#main" data-i18n="skip">تخطَّ إلى المحتوى</a>
 <header class="bar"><div class="wrap">
-<div class="brand"><img src="img/logo.webp" alt="شعار نظرة ثمانية" width="40" height="40"><div>نظرة ثمانية<small>أنظمة المراقبة للمنشآت · الرياض</small></div></div>
-<div class="acts"><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصل الآن</a><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">واتساب</a></div>
+<div class="brand"><img src="img/logo.webp" alt="شعار نظرة ثمانية" data-i18n-alt="logoAlt" width="40" height="40"><div>نظرة ثمانية<small data-i18n="brandSub">أنظمة المراقبة للمنشآت · الرياض</small></div></div>
+<div class="acts"><button type="button" class="lng" id="lng" lang="en" aria-label="Switch to English"><span class="lf">English</span><span class="ls">EN</span></button><a class="btn call" href="tel:+966539917542" data-call data-track="call_click" data-i18n="callNow">اتصل الآن</a><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click" data-i18n="whatsapp">واتساب</a></div>
 </div></header>
 
 <main id="main">
 <div class="hero"><div class="wrap">
 <div>
-<span class="kicker">للشركات والمستودعات والمصانع والمكاتب</span>
-<h1>نظام مراقبة <em>مصمَّم لمنشأتك</em>،<br> من المعاينة حتى التسليم</h1>
-<figure class="band"><img src="img/h-facade-960.webp" srcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" sizes="(max-width:900px) 100vw, 480px" alt="كاميرا قبة مثبّتة على واجهة مبنى حجرية، من تركيب نفّذه فريقنا" width="960" height="640" fetchpriority="high"><figcaption>من تنفيذ فريقنا</figcaption></figure>
-<p class="lead">نصمّم ونورّد ونركّب أنظمة كاميرات المراقبة للمنشآت في الرياض. معاينة مجانية للموقع، وعرض سعر مفصّل بالبنود خلال 24 ساعة.</p>
-<div class="pick"><b>نوع منشأتك (اختياري، يختصر المحادثة):</b>
+<span class="kicker" data-i18n="kicker">للشركات والمستودعات والمصانع والمكاتب</span>
+<h1 data-i18n-html="h1">نظام مراقبة <em>مصمَّم لمنشأتك</em>،<br> من المعاينة حتى التسليم</h1>
+<figure class="band"><img src="img/h-facade-960.webp" srcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" sizes="(max-width:900px) 100vw, 480px" alt="كاميرا قبة مثبّتة على واجهة مبنى حجرية، من تركيب نفّذه فريقنا" data-i18n-alt="heroAlt" width="960" height="640" fetchpriority="high"><figcaption data-i18n="bandCap">من تنفيذ فريقنا</figcaption></figure>
+<p class="lead" data-i18n="lead">نصمّم ونورّد ونركّب أنظمة كاميرات المراقبة للمنشآت في الرياض. معاينة مجانية للموقع، وعرض سعر مفصّل بالبنود خلال 24 ساعة.</p>
+<div class="pick"><b data-i18n="pick">نوع منشأتك (اختياري، يختصر المحادثة):</b>
 <div class="chips" id="chips">
-<button type="button" aria-pressed="false">مستودع</button><button type="button" aria-pressed="false">مصنع</button><button type="button" aria-pressed="false">شركة / مكتب</button><button type="button" aria-pressed="false">معرض</button><button type="button" aria-pressed="false">مطعم</button><button type="button" aria-pressed="false">عيادة</button><button type="button" aria-pressed="false">ورشة</button>
+<button type="button" aria-pressed="false" data-sector="مستودع" data-i18n="cWarehouse">مستودع</button><button type="button" aria-pressed="false" data-sector="مصنع" data-i18n="cFactory">مصنع</button><button type="button" aria-pressed="false" data-sector="شركة / مكتب" data-i18n="cOffice">شركة / مكتب</button><button type="button" aria-pressed="false" data-sector="معرض" data-i18n="cShowroom">معرض</button><button type="button" aria-pressed="false" data-sector="مطعم" data-i18n="cRestaurant">مطعم</button><button type="button" aria-pressed="false" data-sector="عيادة" data-i18n="cClinic">عيادة</button><button type="button" aria-pressed="false" data-sector="ورشة" data-i18n="cWorkshop">ورشة</button>
 </div></div>
-<div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3Z"/></svg>اطلب معاينة عبر واتساب</a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2Z"/></svg>اتصل بمهندس المبيعات</a></div>
-<ul class="assure"><li>معاينة مجانية داخل الرياض</li><li>عرض سعر بالبنود يصلح للاعتماد الداخلي</li><li>فاتورة ضريبية باسم المنشأة</li></ul>
+<div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3Z"/></svg><span data-i18n="ctaWa">اطلب معاينة عبر واتساب</span></a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2Z"/></svg><span data-i18n="ctaCall">اتصل بمهندس المبيعات</span></a></div>
+<ul class="assure"><li data-i18n="as1">معاينة مجانية داخل الرياض</li><li data-i18n="as2">عرض سعر بالبنود يصلح للاعتماد الداخلي</li><li data-i18n="as3">فاتورة ضريبية باسم المنشأة</li></ul>
 </div>
 <div class="shots">
-<figure class="big"><img src="img/h-facade-960.webp" srcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" sizes="(max-width:900px) 100vw, 480px" alt="كاميرا قبة مثبّتة على واجهة مبنى حجرية، من تركيب نفّذه فريقنا" width="960" height="640"><figcaption>من تنفيذ فريقنا في الرياض</figcaption></figure>
-<figure class="sm"><img src="img/t-control-640.webp" alt="غرفة مراقبة بشاشات متعددة، والمحتوى مموّه للخصوصية" width="640" height="640" loading="lazy" decoding="async"><figcaption>غرفة مراقبة</figcaption></figure>
-<figure class="sm"><img src="img/t-rack-480.webp" alt="كابينة أجهزة التسجيل والشبكة مرتبة على رفوف" width="480" height="480" loading="lazy" decoding="async"><figcaption>كابينة التسجيل والشبكة</figcaption></figure>
+<figure class="big"><img src="img/h-facade-960.webp" srcset="img/h-facade-640.webp 640w, img/h-facade-960.webp 960w" sizes="(max-width:900px) 100vw, 480px" alt="كاميرا قبة مثبّتة على واجهة مبنى حجرية، من تركيب نفّذه فريقنا" data-i18n-alt="heroAlt" width="960" height="640"><figcaption data-i18n="bigCap">من تنفيذ فريقنا في الرياض</figcaption></figure>
+<figure class="sm"><img src="img/t-control-640.webp" alt="غرفة مراقبة بشاشات متعددة، والمحتوى مموّه للخصوصية" data-i18n-alt="ctlAlt" width="640" height="640" loading="lazy" decoding="async"><figcaption data-i18n="ctlCap">غرفة مراقبة</figcaption></figure>
+<figure class="sm"><img src="img/t-rack-480.webp" alt="كابينة أجهزة التسجيل والشبكة مرتبة على رفوف" data-i18n-alt="rackAlt" width="480" height="480" loading="lazy" decoding="async"><figcaption data-i18n="rackCap">كابينة التسجيل والشبكة</figcaption></figure>
 </div>
 </div></div>
 
 <div class="proof"><div class="wrap">
-<div><b>+130</b><span>منشأة تعاملت معنا</span></div>
-<div><b>مجانية</b><span>معاينة الموقع داخل الرياض</span></div>
-<div><b>24 ساعة</b><span>عرض سعر مفصّل بعد المعاينة</span></div>
-<div><b>سنتان</b><span>ضمان الأجهزة · 6 أشهر للتركيب</span></div>
+<div><b>+130</b><span data-i18n="p1s">منشأة تعاملت معنا</span></div>
+<div><b data-i18n="p2b">مجانية</b><span data-i18n="p2s">معاينة الموقع داخل الرياض</span></div>
+<div><b data-i18n="p3b">24 ساعة</b><span data-i18n="p3s">عرض سعر مفصّل بعد المعاينة</span></div>
+<div><b data-i18n="p4b">سنتان</b><span data-i18n="p4s">ضمان الأجهزة · 6 أشهر للتركيب</span></div>
 </div></div>
 
 <section><div class="wrap">
-<p class="eyebrow">القطاعات</p>
-<h2>حلول مراقبة حسب نوع منشأتك</h2>
-<p class="sub">ركّبنا أنظمة مراقبة لمصانع، وشركات مقاولات، وشركات لوجستية، ومطاعم ومقاهٍ، ومكاتب عقارية وإدارية، ومراكز سيارات.</p>
+<p class="eyebrow" data-i18n="sectEb">القطاعات</p>
+<h2 data-i18n="sectH2">حلول مراقبة حسب نوع منشأتك</h2>
+<p class="sub" data-i18n="sectSub">ركّبنا أنظمة مراقبة لمصانع، وشركات مقاولات، وشركات لوجستية، ومطاعم ومقاهٍ، ومكاتب عقارية وإدارية، ومراكز سيارات.</p>
 <div class="sect">
-<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10"/></svg></div><h3>المستودعات</h3><p>الساحات وأبواب التحميل والممرات، مع تسجيل ترجع له عند أي فقد أو خلاف.</p></article>
-<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 21V11l5 3V11l5 3V11l5 3V4h3v17H3Z"/></svg></div><h3>المصانع الصغيرة</h3><p>خط الإنتاج والمخزن والبوابة على شاشة واحدة، ومتابعتها من الجوال.</p></article>
-<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 21V3h10v18M15 9h4v12M3 21h18M8 7h4M8 11h4M8 15h4"/></svg></div><h3>الشركات والمكاتب</h3><p>المداخل والاستقبال والممرات، وكل الفروع على تطبيق واحد.</p></article>
-<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 9l2-5h14l2 5M3 9h18M3 9v12h18V9M9 21v-6h6v6"/></svg></div><h3>المعارض</h3><p>صالة العرض والكاشير والمدخل والمواقف بصورة واضحة ليلًا ونهارًا.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10"/></svg></div><h3 data-i18n="sWhH">المستودعات</h3><p data-i18n="sWhP">الساحات وأبواب التحميل والممرات، مع تسجيل ترجع له عند أي فقد أو خلاف.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 21V11l5 3V11l5 3V11l5 3V4h3v17H3Z"/></svg></div><h3 data-i18n="sFaH">المصانع الصغيرة</h3><p data-i18n="sFaP">خط الإنتاج والمخزن والبوابة على شاشة واحدة، ومتابعتها من الجوال.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 21V3h10v18M15 9h4v12M3 21h18M8 7h4M8 11h4M8 15h4"/></svg></div><h3 data-i18n="sOfH">الشركات والمكاتب</h3><p data-i18n="sOfP">المداخل والاستقبال والممرات، وكل الفروع على تطبيق واحد.</p></article>
+<article><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 9l2-5h14l2 5M3 9h18M3 9v12h18V9M9 21v-6h6v6"/></svg></div><h3 data-i18n="sShH">المعارض</h3><p data-i18n="sShP">صالة العرض والكاشير والمدخل والمواقف بصورة واضحة ليلًا ونهارًا.</p></article>
 </div>
-<p class="also">ونخدم أيضًا <b>المطاعم والعيادات والورش</b>: الكاشير والصالات والمداخل.</p>
+<p class="also" data-i18n-html="also">ونخدم أيضًا <b>المطاعم والعيادات والورش</b>: الكاشير والصالات والمداخل.</p>
 </div></section>
 
 <section class="alt"><div class="wrap">
-<p class="eyebrow">من أعمالنا</p>
-<h2>صور حقيقية من مواقع ركّبها فريقنا</h2>
-<p class="sub">غرف تحكم، وكابينات تسجيل مرتبة، وتركيب خارجي نظيف في مواقع بالرياض. كل الصور من تنفيذ فريقنا، دون أي صور من الإنترنت.</p>
+<p class="eyebrow" data-i18n="workEb">من أعمالنا</p>
+<h2 data-i18n="workH2">صور حقيقية من مواقع ركّبها فريقنا</h2>
+<p class="sub" data-i18n="workSub">غرف تحكم، وكابينات تسجيل مرتبة، وتركيب خارجي نظيف في مواقع بالرياض. كل الصور من تنفيذ فريقنا، دون أي صور من الإنترنت.</p>
 <div class="work">
-<figure class="feat"><img src="img/g-dome-canopy-1080.webp" srcset="img/g-dome-canopy-640.webp 640w, img/g-dome-canopy-1080.webp 1080w" sizes="(max-width:640px) 92vw, (max-width:900px) 62vw, 560px" alt="كاميرا قبة على عمود داخل منشأة كبيرة مغطاة بمظلة" width="1080" height="810" loading="lazy" decoding="async"><figcaption><span class="cat">منشآت كبيرة</span><b>داخل منشأة مغطاة</b><span class="desc">كاميرا قبة على عمود بارتفاع مناسب.</span></figcaption></figure>
-<figure><img src="img/g-ptz-pole-900.webp" srcset="img/g-ptz-pole-480.webp 480w, img/g-ptz-pole-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا متحركة مثبتة على عمود في موقع خارجي" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">المحيط الخارجي</span><b>كاميرا متحركة على عمود</b><span class="desc">تغطية واسعة للمحيط والساحات.</span></figcaption></figure>
-<figure><img src="img/g-video-wall-900.webp" srcset="img/g-video-wall-480.webp 480w, img/g-video-wall-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="شاشات عرض كبيرة في غرفة مراقبة، والمحتوى مموّه للخصوصية" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">غرف التحكم</span><b>غرفة مراقبة مركزية</b><span class="desc">شاشات متعددة لمتابعة كل المواقع من مكان واحد.</span></figcaption></figure>
-<figure><img src="img/g-ptz-wall-900.webp" srcset="img/g-ptz-wall-480.webp 480w, img/g-ptz-wall-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا متحركة مثبتة على جدار خارجي" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">تركيب خارجي</span><b>كاميرا متحركة PTZ</b><span class="desc">للمساحات الواسعة: تحريك وتقريب عن بُعد.</span></figcaption></figure>
-<figure><img src="img/g-patch-panel-900.webp" srcset="img/g-patch-panel-480.webp 480w, img/g-patch-panel-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="لوحة توصيلات شبكة مرقمة بكابلات مرتبة" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">البنية والتمديدات</span><b>توصيلات منظّمة</b><span class="desc">تمديدات مرقّمة ومرتّبة داخل الكابينة.</span></figcaption></figure>
-<figure><img src="img/g-pole-900.webp" srcset="img/g-pole-480.webp 480w, img/g-pole-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا مثبتة على عمود في ساحة خارجية" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">تركيب خارجي</span><b>تغطية الساحات</b><span class="desc">كاميرا على عمود لتغطية المساحات المفتوحة.</span></figcaption></figure>
-<figure><img src="img/g-nvr-cabinet-900.webp" srcset="img/g-nvr-cabinet-480.webp 480w, img/g-nvr-cabinet-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كابينة جدارية سوداء بباب زجاجي وقفل تحوي جهاز التسجيل" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">البنية والتمديدات</span><b>كابينة جدارية بقفل</b><span class="desc">جهاز التسجيل محمي داخل كابينة مقفلة.</span></figcaption></figure>
-<figure><img src="img/g-canopy-cameras-900.webp" srcset="img/g-canopy-cameras-480.webp 480w, img/g-canopy-cameras-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="ثلاث كاميرات مثبتة أسفل مظلة" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">المداخل والمظلات</span><b>ثلاث كاميرات على حامل واحد</b><span class="desc">تغطية المدخل من أكثر من اتجاه.</span></figcaption></figure>
-<figure><img src="img/g-field-panel-900.webp" srcset="img/g-field-panel-480.webp 480w, img/g-field-panel-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="لوحة كهربائية مفتوحة فيها مزودات طاقة ومحولات شبكة" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat">البنية والتمديدات</span><b>لوحة ميدانية</b><span class="desc">تغذية وتوزيع للكاميرات الخارجية.</span></figcaption></figure>
+<figure class="feat"><img src="img/g-dome-canopy-1080.webp" srcset="img/g-dome-canopy-640.webp 640w, img/g-dome-canopy-1080.webp 1080w" sizes="(max-width:640px) 92vw, (max-width:900px) 62vw, 560px" alt="كاميرا قبة على عمود داخل منشأة كبيرة مغطاة بمظلة" data-i18n-alt="w1A" width="1080" height="810" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w1C">منشآت كبيرة</span><b data-i18n="w1B">داخل منشأة مغطاة</b><span class="desc" data-i18n="w1D">كاميرا قبة على عمود بارتفاع مناسب.</span></figcaption></figure>
+<figure><img src="img/g-ptz-pole-900.webp" srcset="img/g-ptz-pole-480.webp 480w, img/g-ptz-pole-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا متحركة مثبتة على عمود في موقع خارجي" data-i18n-alt="w2A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w2C">المحيط الخارجي</span><b data-i18n="w2B">كاميرا متحركة على عمود</b><span class="desc" data-i18n="w2D">تغطية واسعة للمحيط والساحات.</span></figcaption></figure>
+<figure><img src="img/g-video-wall-900.webp" srcset="img/g-video-wall-480.webp 480w, img/g-video-wall-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="شاشات عرض كبيرة في غرفة مراقبة، والمحتوى مموّه للخصوصية" data-i18n-alt="w3A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w3C">غرف التحكم</span><b data-i18n="w3B">غرفة مراقبة مركزية</b><span class="desc" data-i18n="w3D">شاشات متعددة لمتابعة كل المواقع من مكان واحد.</span></figcaption></figure>
+<figure><img src="img/g-ptz-wall-900.webp" srcset="img/g-ptz-wall-480.webp 480w, img/g-ptz-wall-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا متحركة مثبتة على جدار خارجي" data-i18n-alt="w4A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w4C">تركيب خارجي</span><b data-i18n="w4B">كاميرا متحركة PTZ</b><span class="desc" data-i18n="w4D">للمساحات الواسعة: تحريك وتقريب عن بُعد.</span></figcaption></figure>
+<figure><img src="img/g-patch-panel-900.webp" srcset="img/g-patch-panel-480.webp 480w, img/g-patch-panel-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="لوحة توصيلات شبكة مرقمة بكابلات مرتبة" data-i18n-alt="w5A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w5C">البنية والتمديدات</span><b data-i18n="w5B">توصيلات منظّمة</b><span class="desc" data-i18n="w5D">تمديدات مرقّمة ومرتّبة داخل الكابينة.</span></figcaption></figure>
+<figure><img src="img/g-pole-900.webp" srcset="img/g-pole-480.webp 480w, img/g-pole-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كاميرا مثبتة على عمود في ساحة خارجية" data-i18n-alt="w6A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w6C">تركيب خارجي</span><b data-i18n="w6B">تغطية الساحات</b><span class="desc" data-i18n="w6D">كاميرا على عمود لتغطية المساحات المفتوحة.</span></figcaption></figure>
+<figure><img src="img/g-nvr-cabinet-900.webp" srcset="img/g-nvr-cabinet-480.webp 480w, img/g-nvr-cabinet-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="كابينة جدارية سوداء بباب زجاجي وقفل تحوي جهاز التسجيل" data-i18n-alt="w7A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w7C">البنية والتمديدات</span><b data-i18n="w7B">كابينة جدارية بقفل</b><span class="desc" data-i18n="w7D">جهاز التسجيل محمي داخل كابينة مقفلة.</span></figcaption></figure>
+<figure><img src="img/g-canopy-cameras-900.webp" srcset="img/g-canopy-cameras-480.webp 480w, img/g-canopy-cameras-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="ثلاث كاميرات مثبتة أسفل مظلة" data-i18n-alt="w8A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w8C">المداخل والمظلات</span><b data-i18n="w8B">ثلاث كاميرات على حامل واحد</b><span class="desc" data-i18n="w8D">تغطية المدخل من أكثر من اتجاه.</span></figcaption></figure>
+<figure><img src="img/g-field-panel-900.webp" srcset="img/g-field-panel-480.webp 480w, img/g-field-panel-900.webp 900w" sizes="(max-width:640px) 46vw, (max-width:900px) 31vw, 270px" alt="لوحة كهربائية مفتوحة فيها مزودات طاقة ومحولات شبكة" data-i18n-alt="w9A" width="900" height="675" loading="lazy" decoding="async"><figcaption><span class="cat" data-i18n="w9C">البنية والتمديدات</span><b data-i18n="w9B">لوحة ميدانية</b><span class="desc" data-i18n="w9D">تغذية وتوزيع للكاميرات الخارجية.</span></figcaption></figure>
 </div>
-<p class="note">موّهنا محتوى الشاشات وأي أسماء أو لوحات حفاظًا على خصوصية عملائنا.</p>
+<p class="note" data-i18n="workNote">موّهنا محتوى الشاشات وأي أسماء أو لوحات حفاظًا على خصوصية عملائنا.</p>
 </div></section>
 
 <section><div class="wrap">
-<p class="eyebrow">ماذا تستلم</p>
-<h2>تنفيذ متكامل: من التصميم حتى الدعم بعد التسليم</h2>
-<p class="sub">نبدأ بكاميرات المراقبة: تصميم حسب الموقع، توريد، تركيب، وتسليم مع تدريب فريقك.</p>
+<p class="eyebrow" data-i18n="svcEb">ماذا تستلم</p>
+<h2 data-i18n="svcH2">تنفيذ متكامل: من التصميم حتى الدعم بعد التسليم</h2>
+<p class="sub" data-i18n="svcSub">نبدأ بكاميرات المراقبة: تصميم حسب الموقع، توريد، تركيب، وتسليم مع تدريب فريقك.</p>
 <div class="svc">
-<article class="main"><h3>أنظمة كاميرات المراقبة <span class="tag">الأساسية</span></h3><ul><li>كاميرات IP عالية الوضوح مع رؤية ليلية</li><li>تسجيل محفوظ للمدة التي تحتاجها</li><li>كل الفروع على تطبيق واحد في الجوال</li><li>توسعة أو استبدال الأنظمة القديمة</li></ul></article>
-<article><h3>شهادة الاستيفاء</h3><ul><li>نجهّز النظام حسب اشتراطات الموقع والخدمة المطلوبة</li><li>نوضّح المتطلبات أثناء المعاينة</li></ul></article>
-<article><h3>الضمان والدعم الفني</h3><ul><li>ضمان سنتين على الأجهزة و6 أشهر على التركيب</li><li>فريق فني داخل الرياض</li><li>فاتورة ضريبية باسم المنشأة</li></ul></article>
+<article class="main"><h3><span data-i18n="svc1H">أنظمة كاميرات المراقبة</span> <span class="tag" data-i18n="svc1T">الأساسية</span></h3><ul><li data-i18n="svc1a">كاميرات IP عالية الوضوح مع رؤية ليلية</li><li data-i18n="svc1b">تسجيل محفوظ للمدة التي تحتاجها</li><li data-i18n="svc1c">كل الفروع على تطبيق واحد في الجوال</li><li data-i18n="svc1d">توسعة أو استبدال الأنظمة القديمة</li></ul></article>
+<article><h3 data-i18n="svc2H">شهادة الاستيفاء</h3><ul><li data-i18n="svc2a">نجهّز النظام حسب اشتراطات الموقع والخدمة المطلوبة</li><li data-i18n="svc2b">نوضّح المتطلبات أثناء المعاينة</li></ul></article>
+<article><h3 data-i18n="svc3H">الضمان والدعم الفني</h3><ul><li data-i18n="svc3a">ضمان سنتين على الأجهزة و6 أشهر على التركيب</li><li data-i18n="svc3b">فريق فني داخل الرياض</li><li data-i18n="svc3c">فاتورة ضريبية باسم المنشأة</li></ul></article>
 </div>
-<p class="also" data-optional="extra-services"><b>متوفر أيضًا عند الطلب:</b> الشبكات، والسنترال، وأنظمة التحكم بالدخول.</p>
+<p class="also" data-optional="extra-services" data-i18n-html="extra"><b>متوفر أيضًا عند الطلب:</b> الشبكات، والسنترال، وأنظمة التحكم بالدخول.</p>
 </div></section>
 
 <section class="alt brands"><div class="wrap">
-<p class="eyebrow">علامات نركّبها</p>
-<h2>أجهزة من علامات معروفة في المراقبة</h2>
-<ul class="marks" aria-label="علامات الأجهزة التي نوردها ونركّبها"><li lang="en">HIKVISION</li><li lang="en">UNV</li><li lang="en">EZVIZ</li><li lang="en">DAHUA</li></ul>
-<p class="bnote">نورّد ونركّب أجهزة من هذه العلامات، ولسنا وكلاء معتمدين لها. نختار الجهاز المناسب لموقعك أثناء المعاينة.</p>
+<p class="eyebrow" data-i18n="brEb">علامات نركّبها</p>
+<h2 data-i18n="brH2">أجهزة من علامات معروفة في المراقبة</h2>
+<ul class="marks" data-i18n-aria="marksAria" aria-label="علامات الأجهزة التي نوردها ونركّبها"><li lang="en">HIKVISION</li><li lang="en">UNV</li><li lang="en">EZVIZ</li><li lang="en">DAHUA</li></ul>
+<p class="bnote" data-i18n="bnote">نورّد ونركّب أجهزة من هذه العلامات، ولسنا وكلاء معتمدين لها. نختار الجهاز المناسب لموقعك أثناء المعاينة.</p>
 </div></section>
 
 <section class="dark"><img class="bgimg" src="img/bg-rack-800.webp" srcset="img/bg-rack-800.webp 800w, img/bg-rack-1600.webp 1600w" sizes="100vw" alt="" width="1600" height="700" loading="lazy" decoding="async"><div class="wrap">
-<p class="eyebrow">لماذا نظرة ثمانية</p>
-<h2>ما يهم إدارة المنشأة</h2>
+<p class="eyebrow" data-i18n="whyEb">لماذا نظرة ثمانية</p>
+<h2 data-i18n="whyH2">ما يهم إدارة المنشأة</h2>
 <div class="why">
-<div><b>عرض سعر بالبنود</b><span>خلال 24 ساعة بعد المعاينة، يصلح للاعتماد الداخلي.</span></div>
-<div><b>في موعد يناسب دوامكم</b><span>تركيب وتسليم مع تدريب فريقك على الاستخدام.</span></div>
-<div><b>ضمان سنتين + 6 أشهر</b><span>سنتان على الأجهزة، و6 أشهر على أعمال التركيب.</span></div>
-<div><b>دعم فني في الرياض</b><span>فريق فني داخل الرياض، ومكتبنا في ظهرة البديعة يستقبل العملاء من السبت إلى الخميس.</span></div>
+<div><b data-i18n="y1B">عرض سعر بالبنود</b><span data-i18n="y1S">خلال 24 ساعة بعد المعاينة، يصلح للاعتماد الداخلي.</span></div>
+<div><b data-i18n="y2B">في موعد يناسب دوامكم</b><span data-i18n="y2S">تركيب وتسليم مع تدريب فريقك على الاستخدام.</span></div>
+<div><b data-i18n="y3B">ضمان سنتين + 6 أشهر</b><span data-i18n="y3S">سنتان على الأجهزة، و6 أشهر على أعمال التركيب.</span></div>
+<div><b data-i18n="y4B">دعم فني في الرياض</b><span data-i18n="y4S">فريق فني داخل الرياض، ومكتبنا في ظهرة البديعة يستقبل العملاء من السبت إلى الخميس.</span></div>
 </div>
 </div></section>
 
 <section><div class="wrap">
-<p class="eyebrow">خطوات العمل</p>
-<h2>من المعاينة حتى التسليم</h2>
-<p class="sub">أربع خطوات واضحة، وتعرف التكلفة بالبنود قبل أي التزام.</p>
+<p class="eyebrow" data-i18n="stepsEb">خطوات العمل</p>
+<h2 data-i18n="stepsH2">من المعاينة حتى التسليم</h2>
+<p class="sub" data-i18n="stepsSub">أربع خطوات واضحة، وتعرف التكلفة بالبنود قبل أي التزام.</p>
 <ol class="tl">
-<li><span class="num" aria-hidden="true"></span><div><b>تواصل</b><span>واتساب أو اتصال، ونحدد موعد المعاينة.</span></div></li>
-<li><span class="num" aria-hidden="true"></span><div><b>معاينة مجانية</b><span>فني يزور الموقع داخل الرياض ويحدد الاحتياج.</span></div></li>
-<li><span class="num" aria-hidden="true"></span><div><b>عرض سعر بالبنود</b><span>خلال 24 ساعة، يصلح للاعتماد الداخلي.</span></div></li>
-<li><span class="num" aria-hidden="true"></span><div><b>تركيب وتسليم وتدريب</b><span>في موعد يناسب دوامكم، مع تدريب فريقك.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b data-i18n="t1B">تواصل</b><span data-i18n="t1S">واتساب أو اتصال، ونحدد موعد المعاينة.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b data-i18n="t2B">معاينة مجانية</b><span data-i18n="t2S">فني يزور الموقع داخل الرياض ويحدد الاحتياج.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b data-i18n="t3B">عرض سعر بالبنود</b><span data-i18n="t3S">خلال 24 ساعة، يصلح للاعتماد الداخلي.</span></div></li>
+<li><span class="num" aria-hidden="true"></span><div><b data-i18n="t4B">تركيب وتسليم وتدريب</b><span data-i18n="t4S">في موعد يناسب دوامكم، مع تدريب فريقك.</span></div></li>
 </ol>
-<p class="tl-note"><b>بعد التسليم:</b> ضمان سنتين على الأجهزة و6 أشهر على التركيب، ودعم فني داخل الرياض.</p>
+<p class="tl-note" data-i18n-html="tlNote"><b>بعد التسليم:</b> ضمان سنتين على الأجهزة و6 أشهر على التركيب، ودعم فني داخل الرياض.</p>
 </div></section>
 
 <section class="alt"><div class="wrap faq">
-<p class="eyebrow">أسئلة شائعة</p>
-<h2>أسئلة المنشآت</h2>
-<details><summary>هل المعاينة مجانية؟</summary><p>نعم، داخل الرياض.</p></details>
-<details><summary>هل تقدمون شهادة الاستيفاء؟</summary><p>نعم، حسب اشتراطات الموقع والخدمة المطلوبة، ونوضّح المتطلبات أثناء المعاينة.</p></details>
-<details><summary>هل يمكن متابعة أكثر من فرع؟</summary><p>نعم، كل الفروع على تطبيق واحد في الجوال.</p></details>
-<details><summary>هل تُصدرون فاتورة ضريبية باسم المنشأة؟</summary><p>نعم.</p></details>
-<details><summary>ماذا يشمل الضمان؟</summary><p>سنتان على الأجهزة، و6 أشهر على أعمال التركيب.</p></details>
-<details><summary>متى يمكن زيارة المكتب؟</summary><p>من السبت إلى الخميس، في مكتبنا بظهرة البديعة في الرياض.</p></details>
+<p class="eyebrow" data-i18n="faqEb">أسئلة شائعة</p>
+<h2 data-i18n="faqH2">أسئلة المنشآت</h2>
+<details><summary data-i18n="q1">هل المعاينة مجانية؟</summary><p data-i18n="a1">نعم، داخل الرياض.</p></details>
+<details><summary data-i18n="q2">هل تقدمون شهادة الاستيفاء؟</summary><p data-i18n="a2">نعم، حسب اشتراطات الموقع والخدمة المطلوبة، ونوضّح المتطلبات أثناء المعاينة.</p></details>
+<details><summary data-i18n="q3">هل يمكن متابعة أكثر من فرع؟</summary><p data-i18n="a3">نعم، كل الفروع على تطبيق واحد في الجوال.</p></details>
+<details><summary data-i18n="q4">هل تُصدرون فاتورة ضريبية باسم المنشأة؟</summary><p data-i18n="a4">نعم.</p></details>
+<details><summary data-i18n="q5">ماذا يشمل الضمان؟</summary><p data-i18n="a5">سنتان على الأجهزة، و6 أشهر على أعمال التركيب.</p></details>
+<details><summary data-i18n="q6">متى يمكن زيارة المكتب؟</summary><p data-i18n="a6">من السبت إلى الخميس، في مكتبنا بظهرة البديعة في الرياض.</p></details>
+</div></section>
+
+<section class="plan" id="planner" hidden><div class="wrap">
+<div><p class="eyebrow" data-i18n="planEb">أداة جديدة</p>
+<h2 data-i18n="planH2">مخطط نظرة ثمانية الذكي</h2>
+<p data-i18n="planP">صمّم توزيع كاميراتك واحصل على قائمة الأجهزة.</p></div>
+<a class="btn" id="planner-link" href="/business/planner/"><span data-i18n="planBtn">افتح المخطط</span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m6-6-6 6 6 6"/></svg></a>
 </div></section>
 
 <section class="final"><div class="wrap">
-<h2>جاهزون لمعاينة منشأتك</h2>
-<p>تواصل الآن ونحدد موعد المعاينة.</p>
-<div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">اطلب معاينة عبر واتساب</a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصل الآن</a></div>
+<h2 data-i18n="finalH2">جاهزون لمعاينة منشأتك</h2>
+<p data-i18n="finalP">تواصل الآن ونحدد موعد المعاينة.</p>
+<div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click" data-i18n="ctaWa">اطلب معاينة عبر واتساب</a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click" data-i18n="callNow">اتصل الآن</a></div>
 </div></section>
 </main>
 
-<footer><b>نظرة ثمانية</b> · أنظمة المراقبة للمنشآت · الرياض<br>مكتب ظهرة البديعة يستقبل العملاء · من السبت إلى الخميس</footer>
-<div class="dock"><a class="btn call" href="tel:+966539917542" data-call data-track="call_click">اتصال</a><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click">واتساب</a></div>
+<footer data-i18n-html="footer"><b>نظرة ثمانية</b> · أنظمة المراقبة للمنشآت · الرياض<br>مكتب ظهرة البديعة يستقبل العملاء · من السبت إلى الخميس</footer>
+<div class="dock"><a class="btn call" href="tel:+966539917542" data-call data-track="call_click" data-i18n="dockCall">اتصال</a><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click" data-i18n="whatsapp">واتساب</a></div>
 <script>
 (function () {
   'use strict';
@@ -355,6 +402,8 @@ footer b{color:#fff}
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
   var TTL = 30 * 24 * 60 * 60 * 1000;
   var CRM_EVENTS = { whatsapp_click: 1, call_click: 1 };
+  // مدخل «مخطط نظرة ثمانية الذكي»: يبقى مخفيًا تمامًا حتى تُقلب هذه القيمة إلى true.
+  var PLANNER_LIVE = false;
 
   // عنوان استقبال الأحداث حسب مكان تشغيل الصفحة: الإنتاج فقط على الدومين الحقيقي.
   // أي مكان آخر (معاينة محلية) يرسل إلى الخادم المحلي، أو إلى ?crm=<origin> إن كان محليًا، ولا يرسل للإنتاج أبدًا.
@@ -436,6 +485,15 @@ footer b{color:#fff}
     return v;
   }
 
+  // ===== اللغة: ?lang=ar|en ثم elb_lang ثم العربية (عقد مشترك مع صفحة المخطط) =====
+  var lang = (function () {
+    var l = '';
+    try { l = new URLSearchParams(window.location.search).get('lang') || ''; } catch (e) { l = ''; }
+    if (l === 'ar' || l === 'en') { sSet('localStorage', 'elb_lang', l); return l; }
+    l = sGet('localStorage', 'elb_lang');
+    return l === 'en' ? 'en' : 'ar';
+  })();
+
   // ===== نوع المنشأة (اختياري) يُضاف للرسالة وللحدث =====
   var sector = '';
   var chips = document.querySelectorAll('#chips button');
@@ -444,13 +502,18 @@ footer b{color:#fff}
       var on = b.getAttribute('aria-pressed') !== 'true';
       chips.forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      sector = on ? b.textContent.trim() : '';
+      // القيمة العربية دائمًا (data-sector) مهما كانت لغة العرض: الـCRM يقرأ القطاع بالعربية.
+      sector = on ? (b.getAttribute('data-sector') || '').trim() : '';
       setLinks();
     });
   });
 
   // الرسالة تبدأ دائمًا بـ«[منشأة]» وتنتهي برمز الطلب.
+  // بالإنجليزية: نفس البادئة ونفس القطاع بالعربية في السطر الأول، ويتغيّر نص الطلب فقط.
   function message() {
+    if (lang === 'en') {
+      return '[منشأة] Hello, I would like a site survey for a surveillance system' + (sector ? ' – ' + sector : '') + '.\n\n#' + refCode;
+    }
     return '[منشأة] السلام عليكم، أبغى معاينة لنظام مراقبة' + (sector ? ' – ' + sector : '') + '.\n\n#' + refCode;
   }
   function setLinks() {
@@ -458,6 +521,136 @@ footer b{color:#fff}
     document.querySelectorAll('a[data-wa]').forEach(function (a) { a.setAttribute('href', href); });
   }
   setLinks();
+
+  // ===== الترجمة الإنجليزية: النص العربي في الصفحة هو الأصل، ويُحفظ لاستعادته حرفيًا =====
+  var EN = {
+    title: 'CCTV Systems for Companies, Warehouses and Factories in Riyadh | EightLook for Business',
+    desc: 'CCTV systems for companies, warehouses, factories, offices and showrooms in Riyadh: a free site survey, an itemised quotation within 24 hours, a two-year equipment warranty and six months on installation.',
+    skip: 'Skip to content', logoAlt: 'EightLook logo', brandSub: 'Business CCTV · Riyadh',
+    callNow: 'Call now', whatsapp: 'WhatsApp', dockCall: 'Call',
+    kicker: 'For companies, warehouses, factories and offices',
+    h1: 'A surveillance system <em>designed for your facility</em>,<br> from site survey to handover',
+    heroAlt: 'Dome camera mounted on a stone building façade, installed by our team',
+    bandCap: 'Installed by our team', bigCap: 'Installed by our team in Riyadh',
+    lead: 'We design, supply and install CCTV systems for businesses in Riyadh. A free site survey, and an itemised quotation within 24 hours.',
+    pick: 'Your facility type (optional, saves time in the conversation):',
+    cWarehouse: 'Warehouse', cFactory: 'Factory', cOffice: 'Company / Office', cShowroom: 'Showroom', cRestaurant: 'Restaurant', cClinic: 'Clinic', cWorkshop: 'Workshop',
+    ctaWa: 'Book a survey on WhatsApp', ctaCall: 'Call a sales engineer',
+    as1: 'Free site survey within Riyadh', as2: 'Itemised quotation ready for internal approval', as3: 'VAT invoice issued in your company’s name',
+    ctlAlt: 'Monitoring room with multiple screens, content blurred for privacy', ctlCap: 'Monitoring room',
+    rackAlt: 'Recording and network cabinet with neatly arranged racks', rackCap: 'Recording and network cabinet',
+    p1s: 'establishments have worked with us', p2b: 'Free', p2s: 'site survey within Riyadh',
+    p3b: '24 hours', p3s: 'for an itemised quotation after the survey', p4b: '2 years', p4s: 'equipment warranty · 6 months on installation',
+    sectEb: 'Sectors', sectH2: 'Surveillance solutions for every type of facility',
+    sectSub: 'We have installed surveillance systems for factories, contracting firms, logistics companies, restaurants and cafés, real-estate and administrative offices, and automotive centres.',
+    sWhH: 'Warehouses', sWhP: 'Yards, loading bays and aisles, with recordings to refer back to in case of any loss or dispute.',
+    sFaH: 'Small factories', sFaP: 'Production line, storeroom and gate on a single screen, monitored from your phone.',
+    sOfH: 'Companies and offices', sOfP: 'Entrances, reception and corridors, with every branch on a single app.',
+    sShH: 'Showrooms', sShP: 'Showroom floor, cashier, entrance and parking, clearly visible day and night.',
+    also: 'We also serve <b>restaurants, clinics and workshops</b>: cashier points, halls and entrances.',
+    workEb: 'Our work', workH2: 'Real photos from sites installed by our team',
+    workSub: 'Control rooms, well-organised recording cabinets and clean outdoor installations at sites across Riyadh. Every photo shows our own work; none are taken from the internet.',
+    w1A: 'Dome camera on a pole inside a large facility covered by a canopy', w1C: 'Large facilities', w1B: 'Inside a covered facility', w1D: 'Dome camera mounted on a pole at the right height.',
+    w2A: 'PTZ camera mounted on a pole at an outdoor site', w2C: 'Perimeter', w2B: 'PTZ camera on a pole', w2D: 'Wide coverage of the perimeter and yards.',
+    w3A: 'Large display screens in a monitoring room, content blurred for privacy', w3C: 'Control rooms', w3B: 'Central monitoring room', w3D: 'Multiple screens to monitor every site from one place.',
+    w4A: 'PTZ camera mounted on an exterior wall', w4C: 'Outdoor installation', w4B: 'PTZ camera', w4D: 'For large areas: remote pan, tilt and zoom.',
+    w5A: 'Numbered network patch panel with neatly arranged cables', w5C: 'Infrastructure and cabling', w5B: 'Organised connections', w5D: 'Numbered, tidy cabling inside the cabinet.',
+    w6A: 'Camera mounted on a pole in an outdoor yard', w6C: 'Outdoor installation', w6B: 'Yard coverage', w6D: 'Pole-mounted camera covering open areas.',
+    w7A: 'Black wall cabinet with a lockable glass door housing the recorder', w7C: 'Infrastructure and cabling', w7B: 'Lockable wall cabinet', w7D: 'The recorder is protected inside a locked cabinet.',
+    w8A: 'Three cameras mounted under a canopy', w8C: 'Entrances and canopies', w8B: 'Three cameras on one bracket', w8D: 'Covering the entrance from more than one direction.',
+    w9A: 'Open electrical panel with power supplies and network switches', w9C: 'Infrastructure and cabling', w9B: 'Field panel', w9D: 'Power supply and distribution for outdoor cameras.',
+    workNote: 'Screen content and any names or number plates have been blurred to protect our clients’ privacy.',
+    svcEb: 'What you receive', svcH2: 'End-to-end delivery, from design to after-handover support',
+    svcSub: 'We start with CCTV: a design tailored to your site, supply, installation, and handover with training for your team.',
+    svc1H: 'CCTV systems', svc1T: 'Core service', svc1a: 'High-definition IP cameras with night vision', svc1b: 'Recordings retained for as long as you need',
+    svc1c: 'Every branch on a single mobile app', svc1d: 'Expansion or replacement of legacy systems',
+    svc2H: 'Compliance certificate', svc2a: 'We prepare the system to meet the site and service requirements', svc2b: 'We explain the requirements during the site survey',
+    svc3H: 'Warranty and technical support', svc3a: 'Two-year warranty on equipment and six months on installation', svc3b: 'Technical team based in Riyadh', svc3c: 'VAT invoice issued in your company’s name',
+    extra: '<b>Also available on request:</b> networking, telephone systems (PBX) and access control.',
+    brEb: 'Brands we install', brH2: 'Equipment from established surveillance brands', marksAria: 'Equipment brands we supply and install',
+    bnote: 'We supply and install equipment from these brands; we are not authorised agents of these brands. We select the right equipment for your site during the survey.',
+    whyEb: 'Why EightLook', whyH2: 'What matters to facility management',
+    y1B: 'Itemised quotation', y1S: 'Within 24 hours of the survey, ready for internal approval.',
+    y2B: 'Scheduled around your working hours', y2S: 'Installation and handover, with training for your team.',
+    y3B: '2-year + 6-month warranty', y3S: 'Two years on equipment and six months on installation work.',
+    y4B: 'Technical support in Riyadh', y4S: 'A technical team in Riyadh, and our office in Dhahrat Al Badiah welcomes clients Saturday to Thursday.',
+    stepsEb: 'How we work', stepsH2: 'From site survey to handover', stepsSub: 'Four clear steps, and you know the itemised cost before any commitment.',
+    t1B: 'Get in touch', t1S: 'By WhatsApp or phone, and we book the site survey.',
+    t2B: 'Free site survey', t2S: 'A technician visits your site in Riyadh and assesses your requirements.',
+    t3B: 'Itemised quotation', t3S: 'Within 24 hours, ready for internal approval.',
+    t4B: 'Installation, handover and training', t4S: 'Scheduled around your working hours, with training for your team.',
+    tlNote: '<b>After handover:</b> a two-year warranty on equipment, six months on installation, and technical support in Riyadh.',
+    faqEb: 'FAQ', faqH2: 'Questions from businesses',
+    q1: 'Is the site survey free?', a1: 'Yes, within Riyadh.',
+    q2: 'Do you provide the compliance certificate?', a2: 'Yes, according to the site and service requirements. We explain the requirements during the site survey.',
+    q3: 'Can we monitor more than one branch?', a3: 'Yes, every branch on a single mobile app.',
+    q4: 'Do you issue a VAT invoice in the company’s name?', a4: 'Yes.',
+    q5: 'What does the warranty cover?', a5: 'Two years on equipment and six months on installation work.',
+    q6: 'When can we visit your office?', a6: 'Saturday to Thursday, at our office in Dhahrat Al Badiah, Riyadh.',
+    planEb: 'New tool', planH2: 'EightLook Smart Planner', planP: 'Design your camera layout and get an equipment list.', planBtn: 'Open the planner',
+    finalH2: 'Ready to survey your facility', finalP: 'Contact us now and we will schedule your site survey.',
+    footer: '<b>EightLook</b> · Surveillance systems for businesses · Riyadh<br>Our Dhahrat Al Badiah office welcomes clients · Saturday to Thursday'
+  };
+  var I18N_ATTRS = [['data-i18n', 'text'], ['data-i18n-html', 'html'], ['data-i18n-alt', 'alt'], ['data-i18n-aria', 'aria-label']];
+  var AR = [];   // [عنصر، نوع، مفتاح، النص العربي الأصلي]
+  I18N_ATTRS.forEach(function (p) {
+    document.querySelectorAll('[' + p[0] + ']').forEach(function (el) {
+      var kind = p[1], key = el.getAttribute(p[0]);
+      var orig = kind === 'text' ? el.textContent : kind === 'html' ? el.innerHTML : el.getAttribute(kind);
+      AR.push([el, kind, key, orig]);
+    });
+  });
+  var metaDesc = document.querySelector('meta[name="description"]');
+  var AR_TITLE = document.title, AR_DESC = metaDesc ? metaDesc.getAttribute('content') : '';
+  var lngBtn = document.getElementById('lng');
+  var plannerSec = document.getElementById('planner');
+  var plannerLink = document.getElementById('planner-link');
+
+  // رابط المخطط: يحمل اللغة الحالية ومعاملات utm من الرابط الحالي
+  function setPlannerLink() {
+    if (!plannerLink) return;
+    var q = new URLSearchParams(), cur = new URLSearchParams(window.location.search);
+    q.set('lang', lang);
+    UTM_KEYS.forEach(function (k) { var v = cur.get(k); if (v) q.set(k, v); });
+    plannerLink.setAttribute('href', '/business/planner/?' + q.toString());
+  }
+  if (plannerSec && PLANNER_LIVE) plannerSec.hidden = false;
+
+  function applyLang(l) {
+    lang = l === 'en' ? 'en' : 'ar';
+    var en = lang === 'en';
+    document.documentElement.lang = lang;
+    document.documentElement.dir = en ? 'ltr' : 'rtl';
+    AR.forEach(function (r) {
+      var v = en && Object.prototype.hasOwnProperty.call(EN, r[2]) ? EN[r[2]] : r[3];
+      if (r[1] === 'text') r[0].textContent = v;
+      else if (r[1] === 'html') r[0].innerHTML = v;
+      else r[0].setAttribute(r[1], v);
+    });
+    document.title = en ? EN.title : AR_TITLE;
+    if (metaDesc) metaDesc.setAttribute('content', en ? EN.desc : AR_DESC);
+    if (lngBtn) {
+      lngBtn.innerHTML = en ? '<span class="lf">العربية</span><span class="ls">عربي</span>' : '<span class="lf">English</span><span class="ls">EN</span>';
+      lngBtn.setAttribute('lang', en ? 'ar' : 'en');
+      lngBtn.setAttribute('aria-label', en ? 'التبديل إلى العربية' : 'Switch to English');
+    }
+    setLinks();
+    setPlannerLink();
+    document.documentElement.className = document.documentElement.className.replace(' i18n-wait', '');
+  }
+  applyLang(lang);
+  if (lngBtn) {
+    lngBtn.addEventListener('click', function () {
+      var next = lang === 'en' ? 'ar' : 'en';
+      sSet('localStorage', 'elb_lang', next);
+      // إن كان ?lang= في الرابط نحدّثه دون إعادة تحميل، حتى لا يعيد التحديث اللغة السابقة
+      try {
+        var u = new URL(window.location.href);
+        if (u.searchParams.has('lang')) { u.searchParams.set('lang', next); window.history.replaceState(window.history.state, '', u.toString()); }
+      } catch (e) { /* تجاهل */ }
+      applyLang(next);
+    });
+  }
 
   // fire-and-forget: فشل الـCRM لا يمنع واتساب ولا الاتصال
   function sendToCrm(name, id) {

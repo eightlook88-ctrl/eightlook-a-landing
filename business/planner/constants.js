@@ -1,0 +1,159 @@
+/* EightLook Smart Planner: every planning constant lives in this one file.
+ *
+ * STATUS: DRAFT. Every value below is a planning assumption made by EightLook,
+ * not a vendor figure. The technical team must review and approve each value
+ * before launch. The review sheet is CONSTANTS-REVIEW-AR.md (kept with the study).
+ *
+ * Rules for editors:
+ * - Change values here only. The engine modules (engine/*.js) read everything from this object.
+ * - Bump CONSTANTS_VERSION whenever a value changes, so saved project files show
+ *   which constant set produced their numbers.
+ * - Units are in the names or comments. Distances are metres; storage is decimal (1 TB = 1000 GB).
+ */
+export const C = Object.freeze({
+  CONSTANTS_VERSION: '2026-12-27-draft',
+  APPROVAL: 'pending-technical-review',
+
+  /* ---------------------------------------------------------------- recording and storage */
+  // Average H.265 bitrate per camera at about 15 fps, in Mbps, keyed by resolution in megapixels.
+  // Used by: engine/storage.js (total bitrate), results page constants table.
+  BITRATE_H265_MBPS: Object.freeze({ 2: 2, 4: 3, 6: 4, 8: 6, 12: 8 }),
+  // Frame rate the bitrates above assume (shown in the constants table only).
+  ASSUMED_FPS: 15,
+  // H.264 needs about this multiple of the H.265 bitrate. Used by: engine/storage.js.
+  H264_FACTOR: 1.8,
+  // Horizontal pixels per resolution (MP). Used by: DORI distances (engine/optics.js).
+  RES_HPX: Object.freeze({ 2: 1920, 4: 2560, 6: 3072, 8: 3840, 12: 4000 }),
+  // Resolutions offered in the camera panel.
+  RES_OPTIONS: Object.freeze([2, 4, 6, 8, 12]),
+  // Average share of peak bitrate actually recorded, by how busy the site is. Used by: engine/storage.js.
+  MOTION_FACTOR: Object.freeze({ low: 0.4, med: 0.6, high: 0.85 }),
+  // Safety margin added to the calculated capacity (1.10 = +10%). Used by: engine/storage.js.
+  STORAGE_HEADROOM: 1.10,
+  // Hard-drive sizes we may suggest, in TB. Smallest size whose count fits the recorder bays wins.
+  HDD_SIZES_TB: Object.freeze([2, 4, 6, 8, 10, 12, 16]),
+
+  /* ---------------------------------------------------------------- recorder (NVR) */
+  // Channel tiers we may suggest. Used by: engine/bom.js.
+  NVR_CHANNEL_TIERS: Object.freeze([4, 8, 16, 32, 64]),
+  // Drive bays per channel tier. Used by: engine/bom.js (drive count must fit).
+  NVR_BAYS: Object.freeze({ 4: 1, 8: 2, 16: 2, 32: 4, 64: 8 }),
+  // Above this many cameras the plan splits across several recorders.
+  NVR_MAX_CHANNELS: 64,
+
+  /* ---------------------------------------------------------------- network and power */
+  // PoE switch port counts we may suggest. Used by: engine/bom.js.
+  SWITCH_PORT_TIERS: Object.freeze([8, 16, 24, 48]),
+  // Extra ports reserved for the recorder uplink and one spare.
+  SWITCH_SPARE_PORTS: 2,
+  // When no single switch is big enough, use several of this size.
+  SWITCH_FALLBACK_PORTS: 24,
+  // PoE budget = sum of camera draws x this factor, rounded up to POE_ROUND_W.
+  POE_BUDGET_FACTOR: 1.25,
+  POE_ROUND_W: 10,
+
+  /* ---------------------------------------------------------------- cabling */
+  // Cable per camera = horizontal run to the recorder (along the walls: |dx| + |dy|)
+  // + CABLE_VERTICAL_M for drops/rises, then x CABLE_WASTE. Total rounded up to CABLE_ROUND_M.
+  CABLE_VERTICAL_M: 6,
+  CABLE_WASTE: 1.15,
+  CABLE_ROUND_M: 10,
+  // Metres per Cat6 box.
+  CABLE_BOX_M: 305,
+
+  /* ---------------------------------------------------------------- camera types (generic, no brands) */
+  // fov = default horizontal field of view in degrees; range = default useful range in metres;
+  // res = default resolution (MP); minFov/maxFov = allowed adjustment; poeW = typical power draw in watts.
+  // Used by: camera placement, coverage, PoE budget.
+  CAMERA_TYPES: Object.freeze({
+    dome: Object.freeze({ fov: 90, range: 12, res: 4, minFov: 30, maxFov: 120, poeW: 6 }),
+    bullet: Object.freeze({ fov: 60, range: 25, res: 4, minFov: 20, maxFov: 100, poeW: 8 }),
+    ptz: Object.freeze({ fov: 60, range: 40, res: 4, minFov: 20, maxFov: 90, poeW: 25 }),
+    fisheye: Object.freeze({ fov: 360, range: 9, res: 12, minFov: 360, maxFov: 360, poeW: 8 })
+  }),
+  CAMERA_TYPE_ORDER: Object.freeze(['dome', 'bullet', 'ptz', 'fisheye']),
+  // Range limits for the range handle/slider, metres.
+  RANGE_MIN_M: 2,
+  RANGE_MAX_M: 60,
+  // Max range a fisheye may be set to when a camera is switched to fisheye.
+  FISHEYE_MAX_RANGE_M: 12,
+
+  /* ---------------------------------------------------------------- optics */
+  // Typical horizontal FOV (degrees) of common fixed lenses on a 1/2.8" sensor.
+  // The panel shows the "equivalent lens" by interpolating this table. Vendor values vary by model.
+  LENS_FOV_DEG: Object.freeze([[2.8, 100], [4, 85], [6, 54], [8, 40], [12, 27]]),
+  // Pixel density per metre for Detect / Observe / Recognise / Identify (IEC 62676-4:2014 DORI).
+  DORI_PPM: Object.freeze({ d: 25, o: 63, r: 125, i: 250 }),
+
+  /* ---------------------------------------------------------------- facility sizing */
+  // Floor area per camera (m2) used for the first suggestion and for auto placement.
+  CAMERA_DENSITY_M2: Object.freeze({
+    warehouse: 120, factory: 100, workshop: 80, showroom: 50,
+    office: 45, restaurant: 45, clinic: 40, other: 60
+  }),
+  // Minimum suggested cameras per floor.
+  MIN_CAMERAS_PER_FLOOR: 2,
+
+  /* ---------------------------------------------------------------- defaults and limits for the form */
+  DEFAULTS: Object.freeze({ fac: 'warehouse', area: 600, floors: 1, days: 30, hours: 24, activity: 'med', codec: 'h265' }),
+  LIMITS: Object.freeze({
+    area: Object.freeze([50, 10000]),   // m2 per floor
+    floors: Object.freeze([1, 10]),
+    days: Object.freeze([7, 180]),      // retention days
+    hours: Object.freeze([1, 24]),      // recording hours per day
+    planSide: Object.freeze([5, 200]),  // plan width/depth, m
+    bgWidth: Object.freeze([5, 400])    // real width of an uploaded image, m
+  }),
+
+  /* ---------------------------------------------------------------- plan geometry */
+  // Room edges and doors snap to this grid (m).
+  SNAP_M: 0.5,
+  // Smallest room that can be drawn (m per side).
+  MIN_ROOM_SIDE_M: 1,
+  // Coverage is sampled on a grid of this size (m); doubled while cells exceed COVERAGE_MAX_CELLS.
+  COVERAGE_GRID_M: 0.5,
+  COVERAGE_MAX_CELLS: 20000,
+  // Sample layout proportions: width = sqrt(area x TEMPLATE_ASPECT).
+  TEMPLATE_ASPECT: 1.5,
+  TEMPLATE_MIN_W_M: 6,
+  TEMPLATE_MIN_H_M: 5,
+  // Door / opening widths (m). Wide openings are used between a work hall and a loading/work bay.
+  DOOR_W_M: 1,
+  WIDE_OPENING_W_M: 3,
+  DOOR_MIN_W_M: 0.5,
+  DOOR_MAX_W_M: 6,
+  // Shared walls shorter than this get no automatic door in sample layouts (m).
+  DOOR_MIN_SHARED_M: 1.5,
+  // A tap within this distance of a wall (m, at 1:1 zoom it is scaled by the view) adds a door there.
+  DOOR_PICK_M: 0.8,
+
+  /* ---------------------------------------------------------------- 3D view */
+  WALL_H_M: 3,
+  CAMERA_MOUNT_H_M: 2.8,
+
+  /* ---------------------------------------------------------------- automatic placement heuristics */
+  AUTO: Object.freeze({
+    maxPerRoom: 8,          // never more than this many cameras in one room
+    minSpacingM: 1.5,       // keep cameras at least this far apart (rooms share walls)
+    insetM: 0.3,            // distance from the wall corner to the camera
+    smallRoomM2: 8,         // rooms below this area get no camera (except the equipment room)
+    thinRatio: 3,           // length/width above this = corridor-like room
+    bulletDiagM: 24,        // rooms with a diagonal above this get bullet cameras
+    bulletCorridorM: 20,    // corridors longer than this get bullet cameras
+    cornerFov: 90,          // dome in a corner
+    wallFov: 110,           // dome on a wall middle
+    bulletFov: 80,
+    corridorEndFov: 60,
+    corridorMidFov: 90,
+    domeMaxRangeM: 20,
+    bulletMaxRangeM: 40,
+    minRangeM: 4,
+    wallMidRangeFactor: 0.75
+  }),
+
+  /* ---------------------------------------------------------------- BOM extras (quantities only, no prices) */
+  BOM_RACK_UPS_QTY: 1,
+  BOM_MONITOR_QTY: 1
+});
+
+export default C;

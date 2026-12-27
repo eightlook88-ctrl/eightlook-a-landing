@@ -1,0 +1,94 @@
+/* Sample layouts per facility type, as data. Pure, no DOM.
+ * Each room: [x, y, w, h, roomKey] as fractions of the plan width/depth.
+ * Doors are generated: every non-hub room gets a door to each adjacent hub room
+ * (or to its largest neighbour when no hub touches it); hubs connect to each other.
+ * Openings between a hall and a loading area / work bay are wide (C.WIDE_OPENING_W_M). */
+import { sharedEdges, snapTo, clamp } from './geometry.js';
+
+export const FACILITIES = ['warehouse', 'factory', 'office', 'showroom', 'restaurant', 'clinic', 'workshop', 'other'];
+
+export const LAYOUTS = {
+  warehouse: [[0, 0, 1, .78, 'r_hall'], [0, .78, .3, .22, 'r_office'], [.3, .78, .14, .22, 'r_server'], [.44, .78, .56, .22, 'r_loading']],
+  factory: [[0, 0, .68, 1, 'r_prod'], [.68, 0, .32, .5, 'r_store'], [.68, .5, .32, .3, 'r_office'], [.68, .8, .16, .2, 'r_server'], [.84, .8, .16, .2, 'r_entrance']],
+  office: [[0, 0, .34, .38, 'r_reception'], [.34, 0, .22, .38, 'r_office'], [.56, 0, .22, .38, 'r_office'], [.78, 0, .22, .38, 'r_office'],
+    [0, .38, 1, .16, 'r_corridor'], [0, .54, .4, .46, 'r_meeting'], [.4, .54, .3, .46, 'r_office'], [.7, .54, .12, .46, 'r_server'], [.82, .54, .18, .46, 'r_kitchen']],
+  showroom: [[0, 0, 1, .7, 'r_showfloor'], [0, .7, .25, .3, 'r_cashier'], [.25, .7, .45, .3, 'r_store'], [.7, .7, .3, .3, 'r_office']],
+  restaurant: [[0, 0, .64, 1, 'r_dining'], [.64, 0, .36, .26, 'r_cashier'], [.64, .26, .36, .5, 'r_kitchen'], [.64, .76, .36, .24, 'r_store']],
+  clinic: [[0, 0, .4, .45, 'r_reception'], [0, .45, .4, .55, 'r_waiting'], [.4, 0, .14, 1, 'r_corridor'],
+    [.54, 0, .46, .25, 'r_clinic'], [.54, .25, .46, .25, 'r_clinic'], [.54, .5, .46, .25, 'r_clinic'], [.54, .75, .46, .25, 'r_clinic']],
+  workshop: [[0, 0, .74, 1, 'r_bay'], [.74, 0, .26, .5, 'r_store'], [.74, .5, .26, .3, 'r_office'], [.74, .8, .26, .2, 'r_server']],
+  other: [[0, 0, .7, 1, 'r_hall'], [.7, 0, .3, .4, 'r_office'], [.7, .4, .3, .35, 'r_store'], [.7, .75, .3, .25, 'r_server']]
+};
+
+/** Rooms that act as circulation hubs (doors are drawn to them). */
+export const HUB_KEYS = ['r_hall', 'r_corridor', 'r_prod', 'r_showfloor', 'r_dining', 'r_bay', 'r_reception', 'r_waiting'];
+const WIDE_PAIRS = [['r_hall', 'r_loading'], ['r_prod', 'r_store'], ['r_bay', 'r_store']];
+
+/** Plan size for an area: width = sqrt(area x aspect), snapped. */
+export function planSize(area, C) {
+  const a = clamp(area, C.LIMITS.area[0], C.LIMITS.area[1]);
+  const W = Math.max(C.TEMPLATE_MIN_W_M, snapTo(Math.sqrt(a * C.TEMPLATE_ASPECT), C.SNAP_M));
+  const H = Math.max(C.TEMPLATE_MIN_H_M, snapTo(a / W, C.SNAP_M));
+  return { W, H };
+}
+
+/** Generate door openings for a set of rooms (see header). `nextId()` returns a fresh id. */
+export function autoDoors(rooms, C, nextId) {
+  const isHub = r => HUB_KEYS.includes(r.key);
+  const pairs = [];
+  rooms.forEach((a, i) => {
+    const neigh = [];
+    rooms.forEach((b, j) => { if (i !== j && sharedEdges(a, b).some(s => s.len >= C.DOOR_MIN_SHARED_M)) neigh.push(j); });
+    if (!neigh.length) return;
+    let targets = neigh.filter(j => isHub(rooms[j]));
+    if (!targets.length && !isHub(a)) targets = [neigh.sort((p, q) => rooms[q].w * rooms[q].h - rooms[p].w * rooms[p].h)[0]];
+    for (const j of targets) {
+      const key = i < j ? i + '-' + j : j + '-' + i;
+      if (!pairs.includes(key)) pairs.push(key);
+    }
+  });
+  const out = [];
+  for (const key of pairs) {
+    const [i, j] = key.split('-').map(Number);
+    const a = rooms[i], b = rooms[j];
+    const s = sharedEdges(a, b).filter(e => e.len >= C.DOOR_MIN_SHARED_M).sort((p, q) => q.len - p.len)[0];
+    if (!s) continue;
+    const wide = WIDE_PAIRS.some(([p, q]) => (a.key === p && b.key === q) || (a.key === q && b.key === p));
+    const len = Math.min(wide ? C.WIDE_OPENING_W_M : C.DOOR_W_M, s.len - C.SNAP_M);
+    if (len < C.DOOR_MIN_W_M) continue;
+    const half = s.len / 2 - len / 2;
+    const cx = s.o === 'h' ? clamp(snapTo(s.x, C.SNAP_M), s.x - half, s.x + half) : s.x;
+    const cy = s.o === 'v' ? clamp(snapTo(s.y, C.SNAP_M), s.y - half, s.y + half) : s.y;
+    out.push({ id: nextId('d'), o: s.o, x: cx, y: cy, len });
+  }
+  return out;
+}
+
+/** Build a sample plan for a facility type and floor area. */
+export function makeTemplate(fac, area, C, nextId) {
+  const { W, H } = planSize(area, C);
+  const L = LAYOUTS[fac] || LAYOUTS.other;
+  const seen = {}, cnt = {};
+  L.forEach(r => { seen[r[4]] = (seen[r[4]] || 0) + 1; });
+  const rooms = L.map(r => {
+    const s = v => snapTo(v, C.SNAP_M);
+    const x = s(r[0] * W), y = s(r[1] * H), x2 = s((r[0] + r[2]) * W), y2 = s((r[1] + r[3]) * H);
+    const key = r[4];
+    cnt[key] = (cnt[key] || 0) + 1;
+    return { id: nextId('r'), x, y, w: Math.max(C.MIN_ROOM_SIDE_M, x2 - x), h: Math.max(C.MIN_ROOM_SIDE_M, y2 - y), key, n: seen[key] > 1 ? cnt[key] : 0, label: null };
+  });
+  const openings = autoDoors(rooms, C, nextId);
+  return { W, H, rooms, openings, nvr: defaultNvr(rooms) };
+}
+
+/** Recorder default: in the equipment room, else the last room. */
+export function defaultNvr(rooms) {
+  const srv = rooms.find(r => r.key === 'r_server') || rooms[rooms.length - 1];
+  return srv ? { x: srv.x + srv.w / 2, y: srv.y + srv.h * 0.78 } : { x: 1, y: 1 };
+}
+
+/** First suggestion: cameras for the area and facility type (all floors). */
+export function suggestCount(fac, area, floors, C) {
+  const d = C.CAMERA_DENSITY_M2[fac] || C.CAMERA_DENSITY_M2.other;
+  return Math.max(C.MIN_CAMERAS_PER_FLOOR, Math.ceil(area / d)) * (floors || 1);
+}

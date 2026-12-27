@@ -1,0 +1,138 @@
+/* Versioned project schema: create, validate, migrate, serialise. Pure, no DOM.
+ *
+ * Project file (JSON), version 1:
+ * {
+ *   schema: "eightlook.smart-planner.project", version: 1,
+ *   constantsVersion: "<C.CONSTANTS_VERSION used>", savedAt: "<ISO date>", app: "smart-planner/1",
+ *   site:  { fac, area, floors, days, hours, activity, codec },
+ *   plan:  { W, H, rooms:[{id,x,y,w,h,key,n,label}], openings:[{id,o,x,y,len}],
+ *            bg: null | { dataUrl, ratio, wm, op, show } },
+ *   cams:  [{ id, type, x, y, dir, fov, range, res }],
+ *   nvr:   { x, y },
+ *   state: { userEdited, autoDone, nextId }
+ * }
+ * Future versions: add a migrate step in MIGRATIONS (from N to N+1) and bump PROJECT_VERSION.
+ * Extension point (staff mode): add optional top-level blocks such as `survey`, `quote`, `catalogue`;
+ * readers must ignore unknown blocks, so v1 readers stay compatible. */
+import { FACILITIES } from './templates.js';
+import { clamp } from './geometry.js';
+
+export const PROJECT_SCHEMA = 'eightlook.smart-planner.project';
+export const PROJECT_VERSION = 1;
+export const STATE_KEY = 'elb_planner_state';
+export const STATE_VERSION = 1;
+export const ROOM_KEYS = ['r_hall', 'r_office', 'r_loading', 'r_store', 'r_reception', 'r_corridor', 'r_meeting', 'r_kitchen', 'r_dining',
+  'r_cashier', 'r_clinic', 'r_waiting', 'r_prod', 'r_showfloor', 'r_bay', 'r_room', 'r_entrance', 'r_server'];
+const BG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+export const BG_MAX_CHARS = 3 * 1024 * 1024;
+
+export function newProject(C) {
+  const D = C.DEFAULTS;
+  return {
+    schema: PROJECT_SCHEMA, version: PROJECT_VERSION, constantsVersion: C.CONSTANTS_VERSION, app: 'smart-planner/1',
+    site: { fac: D.fac, area: D.area, floors: D.floors, days: D.days, hours: D.hours, activity: D.activity, codec: D.codec },
+    plan: { W: 30, H: 20, rooms: [], openings: [], bg: null },
+    cams: [], nvr: { x: 1, y: 1 },
+    state: { userEdited: false, autoDone: false, nextId: 1 }
+  };
+}
+
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? clamp(n, lo, hi) : d; };
+const id = (v, p) => (typeof v === 'string' && /^[a-z]\d{1,7}$/.test(v) ? v : null) || null;
+
+const MIGRATIONS = {
+  // 1: (p) => ({ ...p, version: 2, ... })
+};
+
+/** Validate and normalise any object into a v1 project. Throws Error('schema'|'newer'|'invalid'). */
+export function parseProject(obj, C) {
+  if (!obj || typeof obj !== 'object' || obj.schema !== PROJECT_SCHEMA) throw new Error('schema');
+  let p = obj;
+  let v = Number(p.version) || 0;
+  if (v > PROJECT_VERSION) throw new Error('newer');
+  if (v < 1) throw new Error('invalid');
+  while (v < PROJECT_VERSION) { p = MIGRATIONS[v](p); v = p.version; }
+  const out = newProject(C);
+  const L = C.LIMITS, D = C.DEFAULTS, s = p.site || {};
+  out.site = {
+    fac: FACILITIES.includes(s.fac) ? s.fac : D.fac,
+    area: Math.round(num(s.area, L.area[0], L.area[1], D.area)),
+    floors: Math.round(num(s.floors, L.floors[0], L.floors[1], D.floors)),
+    days: Math.round(num(s.days, L.days[0], L.days[1], D.days)),
+    hours: Math.round(num(s.hours, L.hours[0], L.hours[1], D.hours)),
+    activity: ['low', 'med', 'high'].includes(s.activity) ? s.activity : D.activity,
+    codec: s.codec === 'h264' ? 'h264' : 'h265'
+  };
+  const pl = p.plan || {};
+  const W = num(pl.W, L.planSide[0], L.planSide[1], 30), H = num(pl.H, L.planSide[0], L.planSide[1], 20);
+  let maxId = 0;
+  const seenIds = new Set();
+  const takeId = (v, prefix) => {
+    let i = id(v);
+    if (!i || seenIds.has(i)) i = null;
+    if (i) { seenIds.add(i); maxId = Math.max(maxId, Number(i.slice(1))); }
+    return i || (prefix + '?');
+  };
+  out.plan = {
+    W, H,
+    rooms: (Array.isArray(pl.rooms) ? pl.rooms : []).slice(0, 200).map(r => ({
+      id: takeId(r && r.id, 'r'),
+      x: num(r.x, 0, W, 0), y: num(r.y, 0, H, 0), w: num(r.w, C.MIN_ROOM_SIDE_M, W, 1), h: num(r.h, C.MIN_ROOM_SIDE_M, H, 1),
+      key: ROOM_KEYS.includes(r.key) ? r.key : 'r_room',
+      n: Math.round(num(r.n, 0, 99, 0)),
+      label: typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, 30) : null
+    })).filter(r => r.w > 0 && r.h > 0),
+    openings: (Array.isArray(pl.openings) ? pl.openings : []).slice(0, 400).filter(o => o && (o.o === 'h' || o.o === 'v')).map(o => ({
+      id: takeId(o.id, 'd'), o: o.o, x: num(o.x, 0, W, 0), y: num(o.y, 0, H, 0), len: num(o.len, C.DOOR_MIN_W_M, C.DOOR_MAX_W_M, C.DOOR_W_M)
+    })),
+    bg: null
+  };
+  const bg = pl.bg;
+  if (bg && typeof bg.dataUrl === 'string' && bg.dataUrl.length <= BG_MAX_CHARS && BG_RE.test(bg.dataUrl)) {
+    out.plan.bg = { dataUrl: bg.dataUrl, ratio: num(bg.ratio, 0.05, 20, 1), wm: num(bg.wm, L.bgWidth[0], L.bgWidth[1], W), op: num(bg.op, 0.1, 1, 0.6), show: bg.show !== false };
+  }
+  const types = C.CAMERA_TYPES;
+  out.cams = (Array.isArray(p.cams) ? p.cams : []).slice(0, 300).filter(c => c && types[c.type]).map(c => {
+    const ty = types[c.type];
+    return {
+      id: takeId(c.id, 'c'), type: c.type, x: num(c.x, 0, W, 0), y: num(c.y, 0, H, 0),
+      dir: Math.round(num(c.dir, 0, 359, 0)), fov: Math.round(num(c.fov, ty.minFov, ty.maxFov, ty.fov)),
+      range: num(c.range, C.RANGE_MIN_M, C.RANGE_MAX_M, ty.range),
+      res: C.RES_OPTIONS.includes(Number(c.res)) ? Number(c.res) : ty.res
+    };
+  });
+  out.nvr = { x: num(p.nvr && p.nvr.x, 0, W, 1), y: num(p.nvr && p.nvr.y, 0, H, 1) };
+  const stt = p.state || {};
+  out.state = { userEdited: !!stt.userEdited, autoDone: !!stt.autoDone, nextId: Math.max(Math.round(num(stt.nextId, 1, 1e7, 1)), maxId + 1) };
+  // replace any rejected/duplicate ids with fresh ones
+  const fix = (arr, prefix) => arr.forEach(x => { if (x.id.endsWith('?')) x.id = prefix + (out.state.nextId++); });
+  fix(out.plan.rooms, 'r'); fix(out.plan.openings, 'd'); fix(out.cams, 'c');
+  out.constantsVersion = typeof p.constantsVersion === 'string' ? p.constantsVersion.slice(0, 40) : C.CONSTANTS_VERSION;
+  return out;
+}
+
+/** JSON text for "Save project file". */
+export function serializeProject(p, C, opts) {
+  const o = JSON.parse(JSON.stringify(p));
+  o.schema = PROJECT_SCHEMA; o.version = PROJECT_VERSION; o.constantsVersion = C.CONSTANTS_VERSION;
+  o.savedAt = new Date().toISOString();
+  if (opts && opts.dropImage && o.plan) o.plan.bg = null;
+  return JSON.stringify(o, null, 1);
+}
+
+/** Session wrapper stored under STATE_KEY. */
+export function wrapState(p, ui) { return { v: STATE_VERSION, project: p, ui }; }
+export function unwrapState(text, C) {
+  const o = JSON.parse(text);
+  if (!o || o.v !== STATE_VERSION) throw new Error('state-version');
+  const ui = o.ui && typeof o.ui === 'object' ? o.ui : {};
+  return {
+    project: parseProject(o.project, C),
+    ui: {
+      step: Math.round(num(ui.step, 1, 6, 1)),
+      tab: ['tpl', 'draw', 'up'].includes(ui.tab) ? ui.tab : 'tpl',
+      tool: ['select', 'room', 'door'].includes(ui.tool) ? ui.tool : 'select',
+      blind: ui.blind !== false
+    }
+  };
+}

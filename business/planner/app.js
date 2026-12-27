@@ -1,0 +1,1011 @@
+/* EightLook Smart Planner: UI layer. All calculations live in engine/*.js and constants.js.
+ * Nothing here talks to the network. The only outbound action is the customer tapping the
+ * WhatsApp/call buttons, whose tracking is handled by the business-page script copied into index.html. */
+import { C } from './constants.js';
+import { I18N } from './i18n.js';
+import { clamp, snapTo, normDeg, angDiff, rad, roomAt, roomsArea, nearestEdge, openingAt, walls as wallsOf } from './engine/geometry.js';
+import { computeCoverage } from './engine/coverage.js';
+import { calcBom, countByType } from './engine/bom.js';
+import { doriDist, lensMm } from './engine/optics.js';
+import { makeTemplate, suggestCount, FACILITIES, defaultNvr } from './engine/templates.js';
+import { autoPlace } from './engine/autoplace.js';
+import { newProject, parseProject, serializeProject, wrapState, unwrapState, STATE_KEY } from './engine/project.js';
+import { buildMessage, SECTOR_AR } from './engine/message.js';
+
+const S = 20;                    // SVG units per metre
+const STEPS = 6;
+const WA_NUMBER = '966539917542';
+const $ = id => document.getElementById(id);
+const svg = $('plan');
+const mqMobile = window.matchMedia('(max-width:900px)');
+const coarse = window.matchMedia('(pointer:coarse)').matches;
+
+/* ------------------------------------------------------------------ state */
+let P = newProject(C);                                   // the project (saved, exported)
+const U = { step: 1, tab: 'tpl', tool: 'select', blind: true, sel: null, selRoom: null, pending: null, view: null, lang: 'ar', imgNote: '' };
+let R = null;                                            // derived coverage (recomputed on demand)
+let dirty = true;
+const nextId = p => p + (P.state.nextId++);
+
+/* ------------------------------------------------------------------ language */
+function initialLang() {
+  let l = '';
+  try { l = new URLSearchParams(location.search).get('lang') || ''; } catch (e) { l = ''; }
+  if (l !== 'ar' && l !== 'en') { try { l = localStorage.getItem('elb_lang') || ''; } catch (e) { l = ''; } }
+  return l === 'en' ? 'en' : 'ar';
+}
+function t(key, vars) {
+  let s = I18N[U.lang][key];
+  if (s === undefined) s = key;
+  if (vars) for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(vars[k]);
+  return s;
+}
+function camWord(n) {
+  if (n === 1) return t('camOne');
+  if (n === 2) return t('camTwo');
+  return t(n >= 3 && n <= 10 ? 'camFew' : 'camMany', { n });
+}
+const fmt = (n, d) => { let v = Number(n); if (!Number.isFinite(v)) v = 0; return v.toLocaleString('en-US', { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function announce(msg) { const l = $('live'); l.textContent = ''; setTimeout(() => { l.textContent = msg; }, 30); }
+let toastTimer = 0;
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.hidden = !msg;
+  clearTimeout(toastTimer); if (msg) toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+  announce(msg);
+}
+
+function setLang(l, persist) {
+  U.lang = l;
+  if (persist) {
+    try { localStorage.setItem('elb_lang', l); } catch (e) { /* ignore */ }
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.has('lang')) { u.searchParams.set('lang', l); history.replaceState(history.state, '', u.toString()); }
+    } catch (e) { /* ignore */ }
+  }
+  applyI18n();
+}
+function applyI18n() {
+  const L = I18N[U.lang];
+  document.documentElement.lang = U.lang;
+  document.documentElement.dir = L.dir;
+  document.title = L.docTitle;
+  const md = document.querySelector('meta[name=description]'); if (md) md.setAttribute('content', L.docDesc);
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.getAttribute('data-i18n')); });
+  document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.setAttribute('title', t(el.getAttribute('data-i18n-title'))); });
+  buildFacs(); buildPalette(); buildTypeSel(); buildResSel();
+  updateStep1(); updateToolHelp(); updatePending(); updateSheet(); updateGrip();
+  refreshStep(true);
+}
+
+/* ------------------------------------------------------------------ persistence (sessionStorage elb_planner_state) */
+let saveTimer = 0;
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 200); }
+function saveNow() {
+  clearTimeout(saveTimer);
+  const ui = { step: U.step, tab: U.tab, tool: U.tool, blind: U.blind };
+  try {
+    sessionStorage.setItem(STATE_KEY, JSON.stringify(wrapState(P, ui)));
+    U.imgNote = '';
+  } catch (e) {
+    if (P.plan.bg) {                                       // quota: keep the plan, drop the image from storage
+      try {
+        const p2 = JSON.parse(JSON.stringify(P)); p2.plan.bg = null;
+        sessionStorage.setItem(STATE_KEY, JSON.stringify(wrapState(p2, ui)));
+        U.imgNote = t('imgNotSaved');
+      } catch (e2) { /* storage unavailable: the page still works in memory */ }
+    }
+  }
+  const m = $('upMsg'); if (U.imgNote && m) { m.textContent = U.imgNote; m.classList.remove('ok'); }
+}
+function restore() {
+  let txt = null;
+  try { txt = sessionStorage.getItem(STATE_KEY); } catch (e) { txt = null; }
+  if (!txt) return false;
+  try {
+    const s = unwrapState(txt, C);
+    P = s.project; Object.assign(U, s.ui);
+    return true;
+  } catch (e) {
+    try { sessionStorage.removeItem(STATE_KEY); } catch (e2) { /* ignore */ }
+    return false;
+  }
+}
+function changed() { dirty = true; save(); }
+
+/* ------------------------------------------------------------------ derived data */
+function cov() {
+  if (dirty || !R) { R = computeCoverage({ W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms, openings: P.plan.openings, cams: P.cams }, C); dirty = false; }
+  return R;
+}
+function bom() { return calcBom({ ...P.site, cams: P.cams, nvr: P.nvr }, C); }
+const camById = id => P.cams.find(c => c.id === id) || null;
+const roomById = id => P.plan.rooms.find(r => r.id === id) || null;
+const roomLabel = r => r.label || (t(r.key) + (r.n ? ' ' + r.n : ''));
+
+/* ------------------------------------------------------------------ icons */
+const ICONS = {
+  warehouse: '<path d="M3 20V9l9-5 9 5v11"/><path d="M7 20v-8h10v8M7 15h10M7 18h10"/>',
+  factory: '<path d="M3 20V11l5 3v-3l5 3V5h5v15H3Z"/><path d="M7 17h2M12 17h2"/>',
+  office: '<path d="M5 20V4h10v16M15 9h4v11M3 20h18M8 8h4M8 12h4M8 16h4"/>',
+  showroom: '<path d="M3 9l2-5h14l2 5H3ZM4 9v11h16V9M9 20v-6h6v6"/>',
+  restaurant: '<path d="M7 3v18M5 3v5a2 2 0 0 0 4 0V3M17 21V3c-2.5 1-4 4-4 8h4"/>',
+  clinic: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>',
+  workshop: '<path d="M14.5 5.5a4 4 0 0 0 5 5L11 19a2.1 2.1 0 0 1-3-3l8.5-8.5a4 4 0 0 0-2-2Z"/><path d="M4 20l3-3"/>',
+  other: '<rect x="4" y="6" width="16" height="13" rx="2"/><path d="M9 6V4h6v2M4 11h16"/>',
+  dome: '<path d="M4 13a8 8 0 0 1 16 0Z"/><path d="M3 13h18"/><circle cx="12" cy="10" r="2.2"/>',
+  bullet: '<rect x="3" y="7" width="13" height="7" rx="2"/><path d="M16 9l5-1.5v6L16 12M8 14v3H5v3"/>',
+  ptz: '<path d="M8 4h8M12 4v3"/><circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="2.4"/>',
+  fisheye: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>'
+};
+const icon = n => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>';
+
+/* ------------------------------------------------------------------ plan rendering */
+const pathOf = p => 'M' + p.map(q => (q[0] * S).toFixed(1) + ' ' + (q[1] * S).toFixed(1)).join('L') + 'Z';
+
+function planMarkup(o) {
+  const k = o.k, p = o.p, out = [], rc = cov();
+  const gw = P.plan.W * S, gh = P.plan.H * S;
+  out.push('<defs>' +
+    '<pattern id="' + p + 'g1" width="' + S + '" height="' + S + '" patternUnits="userSpaceOnUse"><path d="M' + S + ' 0H0V' + S + '" fill="none" stroke="#e9e9e9" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
+    '<pattern id="' + p + 'g5" width="' + (S * 5) + '" height="' + (S * 5) + '" patternUnits="userSpaceOnUse"><rect width="' + (S * 5) + '" height="' + (S * 5) + '" fill="url(#' + p + 'g1)"/><path d="M' + (S * 5) + ' 0H0V' + (S * 5) + '" fill="none" stroke="#d4d4d4" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
+    '<pattern id="' + p + 'h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#C8261B" fill-opacity=".10"/><path d="M0 0V8" stroke="#C8261B" stroke-opacity=".55" stroke-width="3"/></pattern>' +
+    '</defs>');
+  const bg = P.plan.bg && P.plan.bg.show ? P.plan.bg : null;
+  out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="#fbfbfb"/>');
+  if (bg) out.push('<image href="' + bg.dataUrl + '" x="0" y="0" width="' + (bg.wm * S) + '" height="' + (bg.wm * bg.ratio * S) + '" opacity="' + bg.op + '" preserveAspectRatio="none"/>');
+  out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="url(#' + p + 'g5)" fill-opacity="' + (bg ? .45 : 1) + '"/>');
+  // room floors
+  for (const r of P.plan.rooms) {
+    const selR = o.edit && U.step === 2 && U.selRoom === r.id;
+    out.push('<rect data-room="' + r.id + '" x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="' + (selR ? '#FFF3E8' : '#fff') + '" fill-opacity="' + (bg ? .35 : .94) + '"/>');
+  }
+  // blind spots
+  if (o.blind && P.cams.length) for (const b of rc.blind) out.push('<rect x="' + b[0] * S + '" y="' + b[1] * S + '" width="' + b[2] * S + '" height="' + b[3] * S + '" fill="url(#' + p + 'h)" pointer-events="none"/>');
+  // coverage cones
+  for (const c of P.cams) {
+    const vp = rc.vis[c.id]; if (!vp) continue;
+    const isSel = o.edit && U.sel === c.id;
+    out.push('<path d="' + pathOf(vp) + '" fill="#F48C2C" fill-opacity="' + (isSel ? .34 : .22) + '" stroke="#D9741A" stroke-opacity=".9" stroke-width="' + (isSel ? 2 : 1.2) + '" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+  }
+  // walls (room edges minus doors)
+  out.push('<path d="' + rc.walls.map(w => 'M' + w[0] * S + ' ' + w[1] * S + 'L' + w[2] * S + ' ' + w[3] * S).join('') + '" stroke="#111" stroke-width="2.6" stroke-linecap="square" vector-effect="non-scaling-stroke" fill="none" pointer-events="none"/>');
+  // doors: swing arc + leaf
+  for (const d of P.plan.openings) {
+    const L = d.len * S, cx = d.x * S, cy = d.y * S;
+    const hx = d.o === 'h' ? cx - L / 2 : cx, hy = d.o === 'v' ? cy - L / 2 : cy;      // hinge
+    const ex = d.o === 'h' ? cx + L / 2 : cx, ey = d.o === 'v' ? cy + L / 2 : cy;      // free end
+    const lx = d.o === 'h' ? hx : hx + L, ly = d.o === 'h' ? hy + L : hy;              // open leaf tip
+    out.push('<g data-door="' + d.id + '" pointer-events="none"><path d="M' + hx + ' ' + hy + 'L' + lx + ' ' + ly + 'M' + lx + ' ' + ly + 'A' + L + ' ' + L + ' 0 0 ' + (d.o === 'h' ? 0 : 1) + ' ' + ex + ' ' + ey + '" fill="none" stroke="#A85400" stroke-width="1.4" stroke-dasharray="' + (d.len > 1.5 ? '5 4' : '0') + '" vector-effect="non-scaling-stroke"/>' +
+      '<path d="M' + hx + ' ' + hy + 'L' + ex + ' ' + ey + '" stroke="#F48C2C" stroke-width="2" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></g>');
+  }
+  if (o.edit && U.step === 2 && U.selRoom) {
+    const r = roomById(U.selRoom);
+    if (r) out.push('<rect x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="none" stroke="#D9741A" stroke-width="3" stroke-dasharray="8 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+  }
+  // room labels (one label, in the current language only)
+  for (const r of P.plan.rooms) {
+    const fs = 12.5 * k, txt = roomLabel(r);
+    if (r.w * S < fs * Math.min(8, txt.length * 0.55 + 1) || r.h * S < fs * 1.8) continue;
+    out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + (r.y + r.h / 2) * S + '" font-size="' + fs.toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#4a4a4a" font-weight="700" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3.5 * k).toFixed(1) + '" direction="' + I18N[U.lang].dir + '">' + esc(txt) + '</text>');
+  }
+  // DORI rings for the selected camera
+  if (o.edit && U.sel) {
+    const sc = camById(U.sel);
+    if (sc && rc.vis[sc.id]) {
+      out.push('<clipPath id="' + p + 'cv"><path d="' + pathOf(rc.vis[sc.id]) + '"/></clipPath>');
+      for (const ppm of [C.DORI_PPM.r, C.DORI_PPM.i]) {
+        const d = doriDist(sc, ppm, C);
+        if (d >= sc.range || d < 0.5) continue;
+        const a1 = rad(sc.dir - sc.fov / 2), a2 = rad(sc.dir + sc.fov / 2), Rr = d * S;
+        const arc = sc.fov >= 360 ? '<circle cx="' + sc.x * S + '" cy="' + sc.y * S + '" r="' + Rr + '"'
+          : '<path d="M' + (sc.x * S + Math.cos(a1) * Rr) + ' ' + (sc.y * S + Math.sin(a1) * Rr) + 'A' + Rr + ' ' + Rr + ' 0 ' + (sc.fov > 180 ? 1 : 0) + ' 1 ' + (sc.x * S + Math.cos(a2) * Rr) + ' ' + (sc.y * S + Math.sin(a2) * Rr) + '"';
+        out.push(arc + ' fill="none" clip-path="url(#' + p + 'cv)" stroke="#111" stroke-opacity=".55" stroke-dasharray="4 4" stroke-width="1.2" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+      }
+    }
+  }
+  // recorder
+  const ns = 13 * k;
+  out.push('<g data-nvr="1" transform="translate(' + P.nvr.x * S + ' ' + P.nvr.y * S + ')">' +
+    (o.edit ? '<circle r="' + (24 * k) + '" fill="transparent"/>' : '') +
+    '<rect x="' + (-ns * 1.3) + '" y="' + (-ns * .75) + '" width="' + (ns * 2.6) + '" height="' + (ns * 1.5) + '" rx="' + (3 * k) + '" fill="#111" stroke="#F48C2C" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
+    '<text y="' + (ns * .05) + '" font-size="' + (ns * .72).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#FFA24D" font-weight="800" font-family="Segoe UI,Arial,sans-serif">NVR</text></g>');
+  // cameras
+  P.cams.forEach((c, i) => {
+    const r = 11 * k, cx = c.x * S, cy = c.y * S, isSel = o.edit && U.sel === c.id, a = rad(c.dir);
+    let g = '<g data-cam="' + c.id + '">';
+    if (o.edit) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * (coarse ? 2.4 : 2)) + '" fill="transparent"/>';
+    if (isSel) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 1.6) + '" fill="none" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/>';
+    if (c.fov < 360) g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * r * 1.9) + '" y2="' + (cy + Math.sin(a) * r * 1.9) + '" stroke="#111" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+    const dark = c.type === 'ptz';
+    g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + (dark ? '#111' : '#F48C2C') + '" stroke="' + (dark ? '#F48C2C' : '#111') + '" stroke-width="2" vector-effect="non-scaling-stroke"' + (c.type === 'fisheye' ? ' stroke-dasharray="3 2"' : '') + '/>';
+    g += '<text x="' + cx + '" y="' + (cy + r * .06) + '" font-size="' + (r * 1.05).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="' + (dark ? '#FFA24D' : '#111') + '" font-weight="800" font-family="Segoe UI,Arial,sans-serif" pointer-events="none">' + (i + 1) + '</text></g>';
+    out.push(g);
+  });
+  // handles for the selected camera
+  if (o.edit && U.step === 3 && U.sel) {
+    const c = camById(U.sel);
+    if (c) {
+      const hr = 9 * k * (coarse ? 1.25 : 1), hit = hr * (coarse ? 2.6 : 2.2), ad = rad(c.fov >= 360 ? 0 : c.dir), cxs = c.x * S, cys = c.y * S;
+      const rx = cxs + Math.cos(ad) * c.range * S, ry = cys + Math.sin(ad) * c.range * S;
+      out.push('<line x1="' + cxs + '" y1="' + cys + '" x2="' + rx + '" y2="' + ry + '" stroke="#111" stroke-opacity=".45" stroke-dasharray="5 4" stroke-width="1.2" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+      out.push('<g data-h="range"><circle cx="' + rx + '" cy="' + ry + '" r="' + hit + '" fill="transparent"/><rect x="' + (rx - hr * .75) + '" y="' + (ry - hr * .75) + '" width="' + hr * 1.5 + '" height="' + hr * 1.5 + '" fill="#111" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/></g>');
+      if (c.fov < 360) {
+        const dd = (coarse ? 64 : 56) * k, hx = cxs + Math.cos(ad) * dd, hy = cys + Math.sin(ad) * dd;
+        out.push('<g data-h="dir"><circle cx="' + hx + '" cy="' + hy + '" r="' + hit + '" fill="transparent"/><circle cx="' + hx + '" cy="' + hy + '" r="' + hr + '" fill="#F48C2C" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/></g>');
+        const af = rad(c.dir + c.fov / 2), fd = (coarse ? 108 : 96) * k;
+        const fx = cxs + Math.cos(af) * fd, fy = cys + Math.sin(af) * fd;
+        out.push('<g data-h="fov"><circle cx="' + fx + '" cy="' + fy + '" r="' + hit + '" fill="transparent"/><circle cx="' + fx + '" cy="' + fy + '" r="' + hr * .85 + '" fill="#fff" stroke="#D9741A" stroke-width="3" vector-effect="non-scaling-stroke"/></g>');
+      }
+    }
+  }
+  // draft room while drawing
+  if (o.edit && drag && drag.kind === 'draw') {
+    const dx = Math.min(drag.x0, drag.x1), dy = Math.min(drag.y0, drag.y1), dw = Math.abs(drag.x1 - drag.x0), dh = Math.abs(drag.y1 - drag.y0);
+    out.push('<rect x="' + dx * S + '" y="' + dy * S + '" width="' + dw * S + '" height="' + dh * S + '" fill="#F48C2C" fill-opacity=".12" stroke="#D9741A" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+    out.push('<text x="' + (dx + dw / 2) * S + '" y="' + (dy + dh / 2) * S + '" font-size="' + (13 * k).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#9A4D00" font-weight="800" pointer-events="none">' + fmt(dw, 1) + ' × ' + fmt(dh, 1) + ' ' + t('u_m') + '</text>');
+  }
+  return out.join('');
+}
+
+function stageRect() { return svg.getBoundingClientRect(); }
+function fitView() {
+  // margins: covbar at the top (~52 px) and zoom buttons at the bottom (~60 px)
+  const v = { x: -1 * S, y: -1 * S, w: (P.plan.W + 2) * S, h: (P.plan.H + 2) * S };
+  const r = stageRect();
+  if (r.width && r.height) {
+    const topPx = 52, botPx = 60, usable = Math.max(60, r.height - topPx - botPx);
+    const k = Math.max(v.w / r.width, v.h / usable);
+    v.y -= topPx * k; v.h += (topPx + botPx) * k;
+  }
+  U.view = v;
+}
+function curK() {
+  const r = stageRect();
+  if (!r.width || !r.height || !U.view) return 1;
+  return Math.max(U.view.w / r.width, U.view.h / r.height);
+}
+function drawPlan() {
+  if (!U.view) fitView();
+  const v = U.view;
+  svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
+  svg.innerHTML = planMarkup({ k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3 });
+}
+function staticPlan(widthPx, p) {
+  const vw = (P.plan.W + 2) * S, vh = (P.plan.H + 2) * S;
+  return '<svg viewBox="' + (-S) + ' ' + (-S) + ' ' + vw + ' ' + vh + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(t('rPlan')) + '">' + planMarkup({ k: vw / widthPx, p, edit: false, blind: true }) + '</svg>';
+}
+
+let rafId = 0;
+function scheduleRender() { if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; renderWork(); }); }
+function renderWork() {
+  const rc = cov();
+  if (U.step === 2 || U.step === 3) drawPlan();
+  const pct = Math.round(rc.cov * 100);
+  $('covPct').textContent = pct + '%';
+  $('covMeter').style.width = pct + '%';
+  $('camCnt').textContent = P.cams.length;
+  $('roomStat').textContent = t('roomsCount', { n: P.plan.rooms.length, d: P.plan.openings.length, a: fmt(roomsArea(P.plan.rooms)) });
+  updateSheetValues();
+  document.body.classList.toggle('has-sel', !!U.sel && U.step === 3);
+}
+
+/* ------------------------------------------------------------------ pointer interaction on the plan (mouse, pen, touch) */
+const ptrs = new Map();
+let drag = null;
+function toSvg(cx, cy) {
+  const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
+  const r = pt.matrixTransform(svg.getScreenCTM().inverse());
+  return { sx: r.x, sy: r.y, x: r.x / S, y: r.y / S };
+}
+function zoomAt(f, sx, sy) {
+  const v = U.view, maxW = (Math.max(P.plan.W, P.plan.H) + 40) * S * 1.5, minW = 4 * S;
+  const nw = clamp(v.w * f, minW, maxW); f = nw / v.w;
+  U.view = { x: sx - (sx - v.x) * f, y: sy - (sy - v.y) * f, w: v.w * f, h: v.h * f };
+  scheduleRender();
+}
+const drawTool = () => (U.step === 2 && U.tab === 'draw') ? U.tool : 'select';
+
+svg.addEventListener('pointerdown', e => {
+  if (e.button !== undefined && e.button > 0) return;
+  try { svg.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) {
+    if (drag && drag.kind === 'draw') drag = null;            // second finger cancels a draft
+    const a = Array.from(ptrs.values());
+    drag = { kind: 'pinch', d0: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, m0: { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } };
+    return;
+  }
+  if (ptrs.size > 2) return;
+  const p = toSvg(e.clientX, e.clientY);
+  const tgt = e.target && e.target.closest ? e.target.closest('[data-h],[data-cam],[data-nvr],[data-room]') : null;
+  if (U.step === 3 && U.pending) {
+    addCam(U.pending, p.x, p.y); U.pending = null; updatePending(); buildPalette(); drag = null; return;
+  }
+  if (U.step === 3 && tgt) {
+    if (tgt.hasAttribute('data-h')) { drag = { kind: tgt.getAttribute('data-h') }; return; }
+    if (tgt.hasAttribute('data-cam')) {
+      const id = tgt.getAttribute('data-cam'), c = camById(id);
+      selectCam(id);
+      drag = { kind: 'cam', id, ox: p.x - c.x, oy: p.y - c.y, moved: false };
+      return;
+    }
+    if (tgt.hasAttribute('data-nvr')) { drag = { kind: 'nvr' }; return; }
+  }
+  const tool = drawTool();
+  if (tool === 'room') {
+    drag = { kind: 'draw', x0: clamp(snapTo(p.x, C.SNAP_M), 0, P.plan.W), y0: clamp(snapTo(p.y, C.SNAP_M), 0, P.plan.H) };
+    drag.x1 = drag.x0; drag.y1 = drag.y0;
+    return;
+  }
+  drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, v0: Object.assign({}, U.view), moved: false, px: p.x, py: p.y, door: tool === 'door' };
+});
+svg.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!drag) return;
+  if (drag.kind === 'pinch') {
+    if (ptrs.size < 2) return;
+    const a = Array.from(ptrs.values());
+    const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
+    const m = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+    const k = curK();
+    // pan with the midpoint, then zoom around it
+    U.view = Object.assign({}, U.view, { x: U.view.x - (m.x - (drag.m1 || drag.m0).x) * k, y: U.view.y - (m.y - (drag.m1 || drag.m0).y) * k });
+    const mid = toSvg(m.x, m.y);
+    zoomAt((drag.d1 || drag.d0) / d, mid.sx, mid.sy);
+    drag.d1 = d; drag.m1 = m;
+    return;
+  }
+  const p = toSvg(e.clientX, e.clientY);
+  let c;
+  switch (drag.kind) {
+    case 'pan': {
+      const k = curK(), dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
+      if (drag.moved) { U.view = { x: drag.v0.x - dx * k, y: drag.v0.y - dy * k, w: drag.v0.w, h: drag.v0.h }; scheduleRender(); }
+      break;
+    }
+    case 'cam':
+      c = camById(drag.id); if (!c) break;
+      c.x = clamp(p.x - drag.ox, 0, P.plan.W); c.y = clamp(p.y - drag.oy, 0, P.plan.H); drag.moved = true; dirty = true; scheduleRender();
+      break;
+    case 'dir':
+      c = camById(U.sel); if (!c) break;
+      if (c.fov < 360) c.dir = Math.round(normDeg(Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI));
+      dirty = true; scheduleRender();
+      break;
+    case 'range':
+      c = camById(U.sel); if (!c) break;
+      c.range = clamp(Math.round(Math.hypot(p.x - c.x, p.y - c.y) * 2) / 2, C.RANGE_MIN_M, C.RANGE_MAX_M);
+      dirty = true; scheduleRender();
+      break;
+    case 'fov': {
+      c = camById(U.sel); if (!c) break;
+      const ty = C.CAMERA_TYPES[c.type];
+      const da = Math.abs(angDiff(Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI, c.dir));
+      c.fov = Math.round(clamp(da * 2, ty.minFov, ty.maxFov));
+      dirty = true; scheduleRender();
+      break;
+    }
+    case 'nvr':
+      P.nvr = { x: clamp(p.x, 0, P.plan.W), y: clamp(p.y, 0, P.plan.H) }; scheduleRender();
+      break;
+    case 'draw':
+      drag.x1 = clamp(snapTo(p.x, C.SNAP_M), 0, P.plan.W); drag.y1 = clamp(snapTo(p.y, C.SNAP_M), 0, P.plan.H); scheduleRender();
+      break;
+  }
+});
+function endPointer(e) {
+  ptrs.delete(e.pointerId);
+  if (!drag) return;
+  if (drag.kind === 'pinch') { if (ptrs.size < 2) { drag = null; save(); } return; }
+  const d = drag; drag = null;
+  if (d.kind === 'draw') {
+    const w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
+    if (w >= C.MIN_ROOM_SIDE_M && h >= C.MIN_ROOM_SIDE_M) {
+      const n = P.plan.rooms.filter(r => r.key === 'r_room').length + 1;
+      const room = { id: nextId('r'), x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1), w, h, key: 'r_room', n, label: null };
+      P.plan.rooms.push(room); P.state.userEdited = true; selectRoom(room.id); changed();
+    } else {
+      const hit = roomAt(P.plan.rooms, d.x0, d.y0); selectRoom(hit ? hit.id : null);
+    }
+    scheduleRender(); return;
+  }
+  if (d.kind === 'pan' && !d.moved) {
+    if (d.door) toggleDoor(d.px, d.py);
+    else if (U.step === 2) { const r = roomAt(P.plan.rooms, d.px, d.py); selectRoom(r ? r.id : null); }
+    if (U.step === 3) selectCam(null);
+  }
+  if (['cam', 'dir', 'fov', 'range', 'nvr'].includes(d.kind)) { P.state.userEdited = true; changed(); if (d.kind !== 'nvr') announceCoverage(); }
+  if (d.kind === 'pan') save();
+  scheduleRender();
+}
+svg.addEventListener('pointerup', endPointer);
+svg.addEventListener('pointercancel', endPointer);
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p = toSvg(e.clientX, e.clientY);
+  zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, p.sx, p.sy);
+}, { passive: false });
+const zoomCenter = f => { const v = U.view; zoomAt(f, v.x + v.w / 2, v.y + v.h / 2); };
+$('zIn').addEventListener('click', () => zoomCenter(1 / 1.25));
+$('zOut').addEventListener('click', () => zoomCenter(1.25));
+$('zFit').addEventListener('click', () => { fitView(); scheduleRender(); });
+
+function toggleDoor(x, y) {
+  const k = curK() / S;                                    // metres per screen pixel
+  const tol = Math.max(0.3, 14 * k);
+  const hit = openingAt(P.plan.openings, x, y, tol);
+  if (hit) {
+    P.plan.openings = P.plan.openings.filter(o => o !== hit);
+    P.state.userEdited = true; changed(); toast(t('doorRemoved')); scheduleRender(); return;
+  }
+  const e = nearestEdge(P.plan.rooms, x, y, Math.max(C.DOOR_PICK_M, 22 * k));
+  if (!e) return;
+  const len = Math.min(C.DOOR_W_M, e.hi - e.lo);
+  if (len < C.DOOR_MIN_W_M) return;
+  const along = clamp(snapTo(e.o === 'h' ? e.x : e.y, C.SNAP_M), e.lo + len / 2, e.hi - len / 2);
+  P.plan.openings.push({ id: nextId('d'), o: e.o, x: e.o === 'h' ? along : e.x, y: e.o === 'v' ? along : e.y, len });
+  P.state.userEdited = true; changed(); toast(t('doorAdded')); scheduleRender();
+}
+
+/* ------------------------------------------------------------------ cameras */
+function addCam(type, x, y) {
+  const ty = C.CAMERA_TYPES[type];
+  x = clamp(x, 0, P.plan.W); y = clamp(y, 0, P.plan.H);
+  const r = roomAt(P.plan.rooms, x, y);
+  const dir = r ? Math.round(normDeg(Math.atan2(r.y + r.h / 2 - y, r.x + r.w / 2 - x) * 180 / Math.PI)) : 0;
+  const c = { id: nextId('c'), type, x, y, dir, fov: ty.fov, range: ty.range, res: ty.res };
+  P.cams.push(c); P.state.userEdited = true; changed();
+  selectCam(c.id);
+  announce(t('placed', { t: t('cam_' + type), c: Math.round(cov().cov * 100) + '%' }));
+  scheduleRender();
+  return c;
+}
+function announceCoverage() { announce(t('coverage') + ' ' + Math.round(cov().cov * 100) + '%'); }
+function selectCam(id) { U.sel = id; updateSheet(); scheduleRender(); }
+function selectRoom(id) {
+  U.selRoom = id;
+  const r = id && roomById(id);
+  $('inRoomName').disabled = !r; $('btnDelRoom').disabled = !r;
+  $('inRoomName').value = r ? roomLabel(r) : '';
+  scheduleRender();
+}
+function runAuto(silent) {
+  P.cams = autoPlace(P.plan, P.site.fac, C, nextId);
+  P.state.autoDone = true; U.sel = null; changed();
+  const c = Math.round(cov().cov * 100) + '%';
+  if (!silent) toast(t('autoDone', { n: camWord(P.cams.length), c })); else announce(t('autoDone', { n: camWord(P.cams.length), c }));
+  updateSheet(); scheduleRender();
+}
+
+// palette: drag onto the plan, or tap then tap the plan, or keyboard (places in the largest room)
+let pd = null, ghost = null, suppressClick = false;
+function buildPalette() {
+  $('palette').innerHTML = C.CAMERA_TYPE_ORDER.map(k => '<button type="button" class="pal" data-type="' + k + '" aria-pressed="' + (U.pending === k) + '">' + icon(k) + '<b>' + esc(t('cam_' + k)) + '</b><small>' + esc(t('camd_' + k)) + '</small></button>').join('');
+}
+$('palette').addEventListener('pointerdown', e => {
+  const b = e.target.closest('.pal'); if (!b) return;
+  pd = { type: b.getAttribute('data-type'), x: e.clientX, y: e.clientY, drag: false };
+});
+document.addEventListener('pointermove', e => {
+  if (!pd) return;
+  if (!pd.drag && Math.hypot(e.clientX - pd.x, e.clientY - pd.y) > 10) {
+    pd.drag = true;
+    ghost = document.createElement('div'); ghost.className = 'ghost-cam'; ghost.innerHTML = icon(pd.type);
+    document.body.appendChild(ghost);
+    document.body.classList.remove('sheet-open'); updateGrip();
+  }
+  if (pd.drag && ghost) { ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px'; }
+});
+document.addEventListener('pointerup', e => {
+  if (!pd) return;
+  if (pd.drag) {
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 60);
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (el && (el === svg || svg.contains(el))) { const p = toSvg(e.clientX, e.clientY); addCam(pd.type, p.x, p.y); }
+    if (ghost) ghost.remove();
+    ghost = null; U.pending = null; updatePending(); buildPalette();
+  }
+  pd = null;
+});
+document.addEventListener('pointercancel', () => { if (ghost) ghost.remove(); ghost = null; pd = null; });
+$('palette').addEventListener('click', e => {
+  const b = e.target.closest('.pal'); if (!b || suppressClick) return;
+  const type = b.getAttribute('data-type');
+  if (e.detail === 0) {                                    // keyboard
+    const r = P.plan.rooms.slice().sort((a, c) => c.w * c.h - a.w * a.h)[0];
+    const nth = P.cams.length % 4;
+    addCam(type, r ? r.x + r.w * (0.3 + 0.4 * (nth % 2)) : P.plan.W / 2, r ? r.y + r.h * (0.3 + 0.4 * (nth > 1 ? 1 : 0)) : P.plan.H / 2);
+    return;
+  }
+  U.pending = U.pending === type ? null : type;
+  updatePending(); buildPalette();
+  if (U.pending && mqMobile.matches) { document.body.classList.remove('sheet-open'); updateGrip(); }
+  const nb = $('palette').querySelector('[data-type="' + type + '"]'); if (nb) nb.focus();
+});
+function updatePending() {
+  $('pending').textContent = U.pending ? t('pendingPlace', { t: t('cam_' + U.pending) }) : '';
+  document.body.classList.toggle('placing', !!U.pending);
+}
+
+// selected-camera panel
+function buildTypeSel() {
+  $('selTypes').innerHTML = C.CAMERA_TYPE_ORDER.map(k => '<button type="button" role="radio" data-t="' + k + '" aria-checked="false">' + icon(k) + '<span>' + esc(t('cam_' + k)) + '</span></button>').join('');
+}
+function buildResSel() { $('selRes').innerHTML = C.RES_OPTIONS.map(k => '<option value="' + k + '">' + k + ' ' + esc(t('u_mp')) + '</option>').join(''); }
+function updateSheet() {
+  const c = U.sel && camById(U.sel);
+  $('selBody').hidden = !c; $('noSel').hidden = !!c;
+  if (!c) { document.body.classList.remove('has-sel'); return; }
+  $('selTypes').querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-checked', String(b.getAttribute('data-t') === c.type)));
+  $('selRes').value = String(c.res);
+  const ty = C.CAMERA_TYPES[c.type];
+  $('selFov').min = ty.minFov; $('selFov').max = ty.maxFov; $('selFov').disabled = ty.minFov === ty.maxFov;
+  const fish = c.fov >= 360;
+  $('selDir').disabled = fish; $('btnRotL').disabled = fish; $('btnRotR').disabled = fish;
+  updateSheetValues();
+}
+function updateSheetValues() {
+  const c = U.sel && camById(U.sel);
+  if (!c) return;
+  $('selName').textContent = t('camN', { n: P.cams.indexOf(c) + 1 }) + ' · ' + t('cam_' + c.type);
+  if (document.activeElement !== $('selDir')) $('selDir').value = c.dir;
+  if (document.activeElement !== $('selFov')) $('selFov').value = c.fov;
+  if (document.activeElement !== $('selRange')) $('selRange').value = c.range;
+  $('oDir').textContent = c.fov >= 360 ? '—' : c.dir + '°';
+  $('oFov').textContent = c.fov + '°';
+  $('oRange').textContent = fmt(c.range, 1) + ' ' + t('u_m');
+  const f = lensMm(c.fov, C);
+  $('selLens').textContent = f ? t('lensEq') + ': ' + fmt(f, 1) + ' ' + t('u_mm') : '';
+  $('selDori').innerHTML = ['d', 'o', 'r', 'i'].map(q => '<li><span>' + esc(t('dori_' + q)) + '</span><b>' + fmt(Math.min(doriDist(c, C.DORI_PPM[q], C), 999), 1) + ' ' + esc(t('u_m')) + '</b></li>').join('');
+  $('doriHelp').textContent = t('doriHelp') + (c.fov >= 180 ? ' ' + t('doriFish') : '');
+}
+const onCam = fn => function (e) { const c = U.sel && camById(U.sel); if (!c) return; fn(c, this, e); P.state.userEdited = true; changed(); scheduleRender(); };
+$('selTypes').addEventListener('click', onCam((c, el, e) => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  c.type = b.getAttribute('data-t'); const ty = C.CAMERA_TYPES[c.type];
+  c.fov = ty.minFov === ty.maxFov ? ty.fov : clamp(c.fov >= 360 ? ty.fov : c.fov, ty.minFov, ty.maxFov);
+  if (c.type === 'fisheye') { c.range = Math.min(c.range, C.FISHEYE_MAX_RANGE_M); c.res = ty.res; }
+  updateSheet();
+}));
+$('selDir').addEventListener('input', onCam((c, el) => { c.dir = +el.value; }));
+$('selFov').addEventListener('input', onCam((c, el) => { c.fov = +el.value; }));
+$('selRange').addEventListener('input', onCam((c, el) => { c.range = +el.value; }));
+$('selRes').addEventListener('change', onCam((c, el) => { c.res = +el.value; }));
+$('btnRotL').addEventListener('click', onCam(c => { c.dir = normDeg(c.dir - 15); }));
+$('btnRotR').addEventListener('click', onCam(c => { c.dir = normDeg(c.dir + 15); }));
+$('btnDelCam').addEventListener('click', () => {
+  P.cams = P.cams.filter(c => c.id !== U.sel);
+  U.sel = null; P.state.userEdited = true; changed(); updateSheet(); announce(t('removed')); scheduleRender();
+});
+$('btnDone').addEventListener('click', () => selectCam(null));
+$('btnAuto').addEventListener('click', () => runAuto(false));
+$('btnClearCams').addEventListener('click', () => { P.cams = []; U.sel = null; P.state.userEdited = true; P.state.autoDone = true; changed(); updateSheet(); scheduleRender(); });
+$('chkBlind').addEventListener('change', function () { U.blind = this.checked; save(); scheduleRender(); });
+
+/* ------------------------------------------------------------------ mobile tool sheet */
+function updateGrip() {
+  const open = document.body.classList.contains('sheet-open');
+  $('grip').setAttribute('aria-expanded', String(open));
+  $('gripLbl').textContent = t(open ? 'toolsClose' : 'toolsOpen');
+}
+$('grip').addEventListener('click', () => { document.body.classList.toggle('sheet-open'); updateGrip(); });
+function layoutWork() {
+  const inWork = U.step === 2 || U.step === 3;
+  document.body.classList.toggle('in-work', inWork);
+  const nav = document.querySelector('.nav');
+  if (nav) document.body.style.setProperty('--navH', nav.offsetHeight + 'px');
+  if (!inWork || !mqMobile.matches) { document.body.style.removeProperty('--stageH'); return; }
+  const top = $('stage').getBoundingClientRect().top + window.scrollY;
+  const peek = parseFloat(getComputedStyle(document.body).getPropertyValue('--peek')) || 176;
+  const navH = nav ? nav.offsetHeight : 68;
+  const h = Math.max(260, Math.floor(window.innerHeight - top - peek - navH - 6));
+  document.body.style.setProperty('--stageH', h + 'px');
+}
+
+/* ------------------------------------------------------------------ step 2 controls */
+document.querySelectorAll('.tabs [data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.getAttribute('data-tab'))));
+function setTab(tab) {
+  U.tab = tab;
+  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === tab)));
+  document.querySelectorAll('[data-tabp]').forEach(p => p.classList.toggle('on', p.getAttribute('data-tabp') === tab));
+  updateToolHelp(); save();
+}
+document.querySelectorAll('input[name=tool]').forEach(r => r.addEventListener('change', () => { U.tool = r.value; updateToolHelp(); save(); }));
+function updateToolHelp() {
+  document.querySelectorAll('input[name=tool]').forEach(r => { r.checked = r.value === U.tool; });
+  $('toolHelp').textContent = t('help_' + U.tool);
+  const tool = drawTool();
+  document.body.classList.toggle('tool-room', tool === 'room');
+  document.body.classList.toggle('tool-door', tool === 'door');
+}
+function applyTemplate() {
+  const tp = makeTemplate(P.site.fac, P.site.area, C, nextId);
+  P.plan.W = tp.W; P.plan.H = tp.H; P.plan.rooms = tp.rooms; P.plan.openings = tp.openings; P.nvr = tp.nvr;
+  if (P.plan.bg) P.plan.bg.show = false;                  // a sample layout does not match an uploaded image
+  P.cams = []; U.sel = null; U.selRoom = null; P.state.userEdited = false; P.state.autoDone = false;
+  U.view = null; changed(); syncSize(); syncBg();
+}
+function ensureRooms() { if (!P.plan.rooms.length) applyTemplate(); }
+$('btnTpl').addEventListener('click', () => { applyTemplate(); toast(t('tplReplaced')); scheduleRender(); });
+$('btnDelRoom').addEventListener('click', () => {
+  P.plan.rooms = P.plan.rooms.filter(r => r.id !== U.selRoom); P.state.userEdited = true; changed(); selectRoom(null);
+});
+$('btnClearRooms').addEventListener('click', () => {
+  P.plan.rooms = []; P.plan.openings = []; P.cams = []; U.sel = null; P.state.userEdited = true; P.state.autoDone = false; changed(); selectRoom(null);
+});
+$('inRoomName').addEventListener('input', function () { const r = roomById(U.selRoom); if (r) { r.label = this.value.trim().slice(0, 30) || null; P.state.userEdited = true; changed(); scheduleRender(); } });
+function syncSize() { $('inW').value = P.plan.W; $('inH').value = P.plan.H; }
+$('btnSize').addEventListener('click', () => {
+  const L = C.LIMITS.planSide;
+  P.plan.W = clamp(snapTo(+$('inW').value || P.plan.W, C.SNAP_M), L[0], L[1]); P.plan.H = clamp(snapTo(+$('inH').value || P.plan.H, C.SNAP_M), L[0], L[1]);
+  changed(); syncSize(); fitView(); scheduleRender();
+});
+function syncBg() {
+  const bg = P.plan.bg;
+  $('bgCtl').hidden = !bg;
+  if (bg) { $('inBgW').value = bg.wm; $('inBgO').value = Math.round(bg.op * 100); $('chkBg').checked = bg.show; }
+}
+// Floor-plan image: read and downscaled on this device only (FileReader + canvas). Never uploaded.
+$('inFile').addEventListener('change', function () {
+  const f = this.files && this.files[0], msg = $('upMsg');
+  msg.textContent = ''; msg.classList.remove('ok');
+  if (!f) return;
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { msg.textContent = t('pdfRejected'); this.value = ''; return; }
+  const rd = new FileReader();
+  rd.onerror = () => { msg.textContent = t('imgTooBig'); };
+  rd.onload = () => {
+    const img = new Image();
+    img.onerror = () => { msg.textContent = t('imgTooBig'); };
+    img.onload = () => {
+      const max = 1600, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.naturalWidth * sc)); cv.height = Math.max(1, Math.round(img.naturalHeight * sc));
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      let url = cv.toDataURL('image/webp', 0.8);
+      if (!/^data:image\/webp/.test(url)) url = cv.toDataURL('image/jpeg', 0.82);
+      const ratio = img.naturalHeight / img.naturalWidth;
+      P.plan.bg = { dataUrl: url, ratio, wm: P.plan.W, op: 0.6, show: true };
+      P.plan.H = Math.max(P.plan.H, snapTo(P.plan.W * ratio, C.SNAP_M));
+      msg.textContent = t('imgLoaded'); msg.classList.add('ok');
+      changed(); saveNow(); syncSize(); syncBg(); fitView(); scheduleRender();
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(f);
+});
+$('inBgW').addEventListener('change', function () {
+  const bg = P.plan.bg; if (!bg) return;
+  bg.wm = clamp(+this.value || bg.wm, C.LIMITS.bgWidth[0], C.LIMITS.bgWidth[1]);
+  P.plan.W = Math.max(P.plan.W, snapTo(bg.wm, C.SNAP_M)); P.plan.H = Math.max(P.plan.H, snapTo(bg.wm * bg.ratio, C.SNAP_M));
+  changed(); syncSize(); fitView(); scheduleRender();
+});
+$('inBgO').addEventListener('input', function () { if (P.plan.bg) { P.plan.bg.op = this.value / 100; save(); scheduleRender(); } });
+$('chkBg').addEventListener('change', function () { if (P.plan.bg) { P.plan.bg.show = this.checked; save(); scheduleRender(); } });
+$('btnBgDel').addEventListener('click', () => { P.plan.bg = null; $('inFile').value = ''; $('upMsg').textContent = ''; changed(); syncBg(); scheduleRender(); });
+
+/* ------------------------------------------------------------------ step 1 */
+function buildFacs() {
+  $('facs').innerHTML = FACILITIES.map(f => {
+    const on = P.site.fac === f;
+    return '<button type="button" class="fac" role="radio" data-fac="' + f + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '">' + icon(f) + '<span><b>' + esc(t('fac_' + f)) + '</b><br><small>' + esc(t('facd_' + f)) + '</small></span></button>';
+  }).join('');
+}
+function setFac(f, focus) {
+  P.site.fac = f;
+  if (!P.state.userEdited) { P.plan.rooms = []; P.plan.openings = []; P.cams = []; P.state.autoDone = false; U.sel = null; }
+  changed(); syncSector(); buildFacs(); updateStep1();
+  if (focus) $('facs').querySelector('[data-fac="' + f + '"]').focus();
+}
+$('facs').addEventListener('click', e => { const b = e.target.closest('.fac'); if (b) setFac(b.getAttribute('data-fac'), true); });
+$('facs').addEventListener('keydown', e => {
+  const i = FACILITIES.indexOf(P.site.fac), rtl = U.lang === 'ar';
+  let n = null;
+  if (e.key === 'ArrowRight') n = i + (rtl ? -1 : 1);
+  if (e.key === 'ArrowLeft') n = i + (rtl ? 1 : -1);
+  if (e.key === 'ArrowDown') n = i + 1;
+  if (e.key === 'ArrowUp') n = i - 1;
+  if (n === null) return;
+  e.preventDefault(); setFac(FACILITIES[(n + FACILITIES.length) % FACILITIES.length], true);
+});
+function bindNum(id, key, lim, resetPlan) {
+  const el = $(id);
+  el.addEventListener('change', () => {
+    const v = Math.round(clamp(+el.value || P.site[key], lim[0], lim[1])); el.value = v; P.site[key] = v;
+    if (resetPlan && !P.state.userEdited) { P.plan.rooms = []; P.plan.openings = []; P.cams = []; P.state.autoDone = false; }
+    changed(); updateStep1();
+  });
+}
+bindNum('inArea', 'area', C.LIMITS.area, true);
+bindNum('inFloors', 'floors', C.LIMITS.floors, false);
+bindNum('inDays', 'days', C.LIMITS.days, false);
+bindNum('inHours', 'hours', C.LIMITS.hours, false);
+document.querySelectorAll('input[name=act]').forEach(r => r.addEventListener('change', () => { P.site.activity = r.value; changed(); }));
+document.querySelectorAll('input[name=codec]').forEach(r => r.addEventListener('change', () => { P.site.codec = r.value; changed(); renderResults(); }));
+function syncInputs() {
+  $('inArea').value = P.site.area; $('inFloors').value = P.site.floors; $('inDays').value = P.site.days; $('inHours').value = P.site.hours;
+  document.querySelectorAll('input[name=act]').forEach(r => { r.checked = r.value === P.site.activity; });
+  document.querySelectorAll('input[name=codec]').forEach(r => { r.checked = r.value === P.site.codec; });
+  $('chkBlind').checked = U.blind;
+  syncSize(); syncBg();
+}
+function updateStep1() {
+  const n = suggestCount(P.site.fac, P.site.area, P.site.floors, C);
+  $('sugText').innerHTML = esc(t('suggestText', { n: '\u0000' })).replace('\u0000', '<em>' + esc(camWord(n)) + '</em>');
+  $('sugNote').textContent = t('suggestNote', { d: C.CAMERA_DENSITY_M2[P.site.fac] });
+  let i = 0;
+  const tp = makeTemplate(P.site.fac, P.site.area, C, p => p + (i++));
+  const { W, H } = tp;
+  const walls = wallsOf(tp.rooms, tp.openings);
+  $('sugPlan').innerHTML = '<svg viewBox="-1 -1.4 ' + (W + 2) + ' ' + (H + 3.2) + '" preserveAspectRatio="xMidYMid meet">' +
+    tp.rooms.map(r => '<rect x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '" fill="#fff"/>').join('') +
+    '<path d="' + walls.map(w => 'M' + w[0] + ' ' + w[1] + 'L' + w[2] + ' ' + w[3]).join('') + '" stroke="#111" stroke-width="1.6" vector-effect="non-scaling-stroke"/>' +
+    '<text x="' + W / 2 + '" y="' + (H + 1.3) + '" font-size="' + Math.max(0.9, W / 26) + '" text-anchor="middle" fill="#5A5A5A" stroke="none">' + fmt(W, 1) + ' × ' + fmt(H, 1) + ' ' + esc(t('u_m')) + '</text></svg>';
+}
+
+/* ------------------------------------------------------------------ 3D (lazy: nothing 3D is fetched before this step opens) */
+let v3 = null, v3loading = null;
+function hasWebGL() {
+  try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (e) { return false; }
+}
+function sceneData() {
+  const rc = cov();
+  return {
+    W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms, walls: rc.walls, openings: P.plan.openings,
+    cams: P.cams.map((c, i) => ({ ...c, n: i + 1, vis: rc.vis[c.id] })), blind: rc.blind, nvr: P.nvr,
+    wallH: C.WALL_H_M, camH: C.CAMERA_MOUNT_H_M, lang: U.lang, dir: I18N[U.lang].dir
+  };
+}
+function open3D() {
+  $('sceneCov').innerHTML = '<b>' + Math.round(cov().cov * 100) + '%</b> ' + esc(t('coverage')) + ' · ' + esc(camWord(P.cams.length));
+  if (v3) { v3.update(sceneData()); v3.resume(); return; }
+  if (v3loading) return;
+  $('sceneMsg').textContent = t('loading3d');
+  const gl = hasWebGL();
+  v3loading = import(gl ? './3d/planner-3d.min.js' : './3d/fallback-2d.js').then(m => {
+    v3 = m.mount($('scene'), sceneData());
+    $('sceneMsg').textContent = gl ? '' : t('fallback3d');
+    document.body.setAttribute('data-3d', gl ? 'webgl' : 'fallback');
+    v3.setSpin($('chkSpin').checked);
+    if (U.step !== 4) v3.pause();
+  }).catch(() => { $('sceneMsg').textContent = t('error3d'); v3loading = null; });
+}
+$('chkSpin').addEventListener('change', function () { if (v3) v3.setSpin(this.checked); });
+$('btnReset3d').addEventListener('click', () => { if (v3) v3.reset(); });
+$('btnTop').addEventListener('click', () => { if (v3) v3.top(); });
+
+/* ------------------------------------------------------------------ results */
+function eqRows(b) {
+  return b.rows.map(r => {
+    switch (r.item) {
+      case 'cam': return [t('eq_cam', { t: t('cam_' + r.type) }), r.qty, t('camSpec', { r: r.res, f: r.fovMin === r.fovMax ? r.fovMin : r.fovMin + '–' + r.fovMax })];
+      case 'nvr': return [t('eq_nvr'), r.qty, t('nvrSpec', { c: r.ch, b: r.bays })];
+      case 'hdd': return [t('eq_hdd'), r.qty, t('hddSpec', { s: r.sizeTb }) + (r.overflow ? ' · ' + t('hddOverflow') : '')];
+      case 'poe': return [t('eq_poe'), r.qty, t('poeSpec', { p: r.ports, w: r.budgetW })];
+      case 'cable': return [t('eq_cable'), r.qty, t('cableSpec', { m: fmt(r.meters), b: r.qty, x: r.boxM })];
+      case 'rack': return [t('eq_rack'), r.qty, t('rackSpec')];
+      case 'monitor': return [t('eq_monitor'), r.qty, t('monitorSpec')];
+      default: return [r.item, r.qty, ''];
+    }
+  });
+}
+const eqTableHtml = b => '<thead><tr><th>' + esc(t('eqItem')) + '</th><th>' + esc(t('eqQty')) + '</th><th>' + esc(t('eqSpec')) + '</th></tr></thead><tbody>' +
+  eqRows(b).map(x => '<tr data-item><td>' + esc(x[0]) + '</td><td class="n">' + x[1] + '</td><td>' + esc(x[2]) + '</td></tr>').join('') + '</tbody>';
+function calcTableHtml(b) {
+  const s = b.storage;
+  const rows = [
+    [t('fSum'), fmt(s.mbps, 1) + ' ' + t('u_mbps')],
+    [t('fCodec'), P.site.codec === 'h264' ? 'H.264 (×' + C.H264_FACTOR + ')' : 'H.265'],
+    [t('fMotion'), '× ' + s.motion],
+    [t('fHours'), P.site.hours + ' ' + t('u_h')],
+    [t('fDays'), P.site.days + ' ' + t('u_days')],
+    [t('fRaw'), fmt(s.gb) + ' ' + t('u_gb') + ' = ' + fmt(s.tb, 2) + ' ' + t('u_tb')],
+    [t('fDisks'), b.disks + ' × ' + b.disk + ' ' + t('u_tb')]
+  ];
+  return '<tbody>' + rows.map(x => '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td></tr>').join('') +
+    '<tr class="tot"><td>' + esc(t('fHeadroom', { p: Math.round((C.STORAGE_HEADROOM - 1) * 100) })) + '</td><td id="tbH">' + fmt(s.tbH, 2) + ' ' + esc(t('u_tb')) + '</td></tr></tbody>';
+}
+function renderResults() {
+  const rc = cov(), b = bom();
+  $('kpis').innerHTML = [[b.total, t('kCams'), 'kc'], [Math.round(rc.cov * 100) + '%', t('kCov'), 'kv'], [fmt(b.storage.tbH, 1), t('kTB'), 'kt'], [P.site.days, t('kDays'), 'kd']]
+    .map(k => '<div class="kpi" id="' + k[2] + '"><b>' + esc(k[0]) + '</b><span>' + esc(k[1]) + '</span></div>').join('');
+  $('eqTable').innerHTML = eqTableHtml(b);
+  const notes = [];
+  if (P.site.floors > 1) notes.push(t('floorsNote', { n: P.site.floors }));
+  if (b.hasPtz) notes.push(t('poePlus'));
+  $('eqNotes').textContent = notes.join(' ');
+  $('calcTable').innerHTML = calcTableHtml(b);
+  $('constTable').innerHTML = '<thead><tr><th>' + esc(t('constRes')) + '</th><th>' + esc(t('constPx')) + '</th><th>' + esc(t('constRate', { f: C.ASSUMED_FPS })) + '</th></tr></thead><tbody>' +
+    C.RES_OPTIONS.map(k => '<tr><td>' + k + ' ' + esc(t('u_mp')) + '</td><td>' + C.RES_HPX[k] + '</td><td>' + C.BITRATE_H265_MBPS[k] + ' ' + esc(t('u_mbps')) + '</td></tr>').join('') +
+    '</tbody><tbody><tr><th colspan="2">' + esc(t('type')) + '</th><th>' + esc(t('constPoe')) + '</th></tr>' +
+    C.CAMERA_TYPE_ORDER.map(k => '<tr><td colspan="2">' + esc(t('cam_' + k)) + '</td><td>' + C.CAMERA_TYPES[k].poeW + ' ' + esc(t('u_w')) + '</td></tr>').join('') + '</tbody>';
+  const M = C.MOTION_FACTOR;
+  $('constNotes').innerHTML = [t('h264Note', { x: C.H264_FACTOR }), t('motionNote', { l: M.low, m: M.med, h: M.high }),
+    t('cableNote', { v: C.CABLE_VERTICAL_M, w: Math.round((C.CABLE_WASTE - 1) * 100) }), t('covNote'), t('constVersion', { v: C.CONSTANTS_VERSION })].map(esc).join('<br>');
+  return b;
+}
+
+/* ------------------------------------------------------------------ send (WhatsApp line 42) */
+function refCode() {
+  // The copied tracking script writes the ref code into a[data-wa] (#waRef); reading it back keeps
+  // the message and the CRM event's ref_code identical even when storage is blocked.
+  try {
+    const txt = new URL($('waRef').href).searchParams.get('text') || '';
+    const m = txt.match(/#([A-HJ-NP-Z2-9]{5})\s*$/);
+    return m ? m[1] : '';
+  } catch (e) { return ''; }
+}
+function syncSector() {
+  // The tracking script reads the sector from #chips (toggle buttons). Press the chip for this facility.
+  const want = SECTOR_AR[P.site.fac] || SECTOR_AR.other;
+  const chip = Array.from(document.querySelectorAll('#chips button')).find(b => b.textContent.trim() === want);
+  if (chip && chip.getAttribute('aria-pressed') !== 'true') chip.click();
+}
+function waText() {
+  const rc = cov(), b = bom();
+  return buildMessage({
+    lang: U.lang, fac: P.site.fac, area: P.site.area, floors: P.site.floors, days: P.site.days,
+    total: b.total, byType: countByType(P.cams, P.site.floors), tb: b.storage.tbH, coverage: rc.cov, ref: refCode()
+  });
+}
+function syncWa() {
+  syncSector();
+  const msg = waText();
+  $('btnWa').setAttribute('href', 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(msg));
+  $('waMsg').textContent = msg;
+  return msg;
+}
+function summaryPairs(b) {
+  const rc = cov();
+  const types = Object.entries(countByType(P.cams, P.site.floors)).map(([k, n]) => n + ' × ' + t('cam_' + k)).join(t('listSep'));
+  return [
+    [t('rFacility'), t('fac_' + P.site.fac)],
+    [t('rArea'), fmt(P.site.area) + ' ' + t('u_m2')],
+    [t('rFloors'), P.site.floors],
+    [t('camCount'), types || '0'],
+    [t('coverage'), Math.round(rc.cov * 100) + '%'],
+    [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb') + ' · ' + P.site.days + ' ' + t('u_days')],
+    [t('eq_nvr'), b.nvrN + ' × ' + b.ch + ' ' + t('u_ch')]
+  ];
+}
+function renderSend() {
+  const b = bom();
+  $('quoteSnap').innerHTML = staticPlan(520, 'q');
+  $('quoteSum').innerHTML = summaryPairs(b).map(p => '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>').join('');
+  syncWa();
+}
+
+/* ------------------------------------------------------------------ report (print) */
+function renderReport() {
+  const rc = cov(), b = bom();
+  const locale = U.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB';
+  const date = new Date().toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
+  const meta = [[t('rDate'), date], [t('rFacility'), t('fac_' + P.site.fac)], [t('rArea'), fmt(P.site.area) + ' ' + t('u_m2')], [t('rFloors'), P.site.floors],
+    [t('camCount'), b.total], [t('coverage'), Math.round(rc.cov * 100) + '%'], [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb')], [t('rRetention'), P.site.days + ' ' + t('u_days')]];
+  const camRows = P.cams.map((c, i) => '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(t('cam_' + c.type)) + '</td><td>' + (c.fov >= 360 ? '—' : c.dir + '°') + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + fmt(doriDist(c, C.DORI_PPM.i, C), 1) + ' ' + esc(t('u_m')) + '</td></tr>').join('');
+  $('report').innerHTML =
+    '<header class="r-head"><div class="r-brand"><img src="../img/logo.webp" alt="" width="46" height="46"><span><b>' + esc(t('brand')) + '</b><small>' + esc(t('brandSub')) + '</small></span></div><h1 id="rTitle">' + esc(t('rTitle')) + '</h1></header>' +
+    '<p class="r-disc">' + esc(t('disclaimer')) + '</p>' +
+    '<div class="r-meta">' + meta.map(m => '<div>' + esc(m[0]) + '<b>' + esc(m[1]) + '</b></div>').join('') + '</div>' +
+    '<h2>' + esc(t('rPlan')) + '</h2><div class="r-plan" dir="ltr">' + staticPlan(860, 'p') + '</div>' +
+    '<div class="legend"><span><i style="background:#F48C2C99"></i>' + esc(t('rLegendCov')) + '</span><span><i style="background:repeating-linear-gradient(45deg,#C8261B99 0 3px,#fff 3px 6px)"></i>' + esc(t('rLegendBlind')) + '</span><span><i style="background:#111"></i>' + esc(t('rLegendNvr')) + '</span><span><i style="background:#F48C2C"></i>' + esc(t('rLegendDoor')) + '</span></div>' +
+    '<h2>' + esc(t('rCams')) + '</h2><table class="tbl"><thead><tr><th>' + esc(t('rNo')) + '</th><th>' + esc(t('type')) + '</th><th>' + esc(t('camDir')) + '</th><th>' + esc(t('fov')) + '</th><th>' + esc(t('range')) + '</th><th>' + esc(t('res')) + '</th><th>' + esc(t('dori_i')) + '</th></tr></thead><tbody>' + camRows + '</tbody></table>' +
+    (P.site.floors > 1 ? '<p class="help small">' + esc(t('floorsNote', { n: P.site.floors })) + '</p>' : '') +
+    '<h2>' + esc(t('rEq')) + '</h2><table class="tbl">' + eqTableHtml(b) + '</table>' +
+    '<h2>' + esc(t('rStorage')) + '</h2><p class="formula">' + esc(t('formulaText')) + '</p><table class="tbl calc">' + calcTableHtml(b) + '</table>' +
+    '<h2>' + esc(t('rNext')) + '</h2><p>' + esc(t('rNextText')) + '</p>' +
+    '<p class="r-disc">' + esc(t('disclaimer')) + ' ' + esc(t('noPrices')) + '</p>' +
+    '<p class="r-foot">' + esc(t('rFooter')) + '</p>';
+}
+$('btnPrint').addEventListener('click', () => { renderReport(); window.print(); });
+window.addEventListener('beforeprint', renderReport);
+
+/* ------------------------------------------------------------------ project file: save / open (local only) */
+function saveFile() {
+  const blob = new Blob([serializeProject(P, C)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'eightlook-planner-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('btnSave5').addEventListener('click', saveFile);
+$('btnSave6').addEventListener('click', saveFile);
+$('inProject').addEventListener('change', function () {
+  const f = this.files && this.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      P = parseProject(JSON.parse(String(rd.result)), C);
+      U.sel = null; U.selRoom = null; U.view = null; dirty = true; saveNow();
+      syncInputs(); buildFacs(); updateStep1(); syncSector();
+      toast(t('projectOpened'));
+      go(P.plan.rooms.length ? 3 : 2);
+    } catch (e) { toast(t(e && e.message === 'newer' ? 'projectNewer' : 'projectBad')); }
+    this.value = '';
+  };
+  rd.readAsText(f);
+});
+$('btnReset').addEventListener('click', () => {
+  if (!window.confirm(t('startOverConfirm'))) return;
+  P = newProject(C); U.sel = null; U.selRoom = null; U.view = null; U.step = 1; dirty = true; saveNow();
+  syncInputs(); buildFacs(); updateStep1(); syncSector(); refreshStep();
+});
+
+/* ------------------------------------------------------------------ steps */
+function buildStepper() {
+  let h = '';
+  for (let i = 1; i <= STEPS; i++) h += '<li><button type="button" data-go="' + i + '"' + (i === U.step ? ' aria-current="step"' : '') + (i < U.step ? ' class="done"' : '') + '><i>' + i + '</i>' + esc(t('s' + i)) + '</button></li>';
+  $('stepper').innerHTML = h;
+}
+$('stepper').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(+b.getAttribute('data-go')); });
+function go(n) {
+  n = clamp(n, 1, STEPS);
+  if (n >= 2) ensureRooms();
+  if (n >= 3 && !P.cams.length && !P.state.autoDone) runAuto(true);    // smart default: cameras placed for you
+  U.step = n;
+  if (n !== 3) { U.pending = null; updatePending(); }
+  if (n !== 3) U.sel = null;
+  document.body.classList.remove('sheet-open'); updateGrip();
+  save();
+  refreshStep();
+  window.scrollTo(0, 0);
+  const cur = $('stepper').querySelector('[aria-current=step]'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+function refreshStep(langOnly) {
+  const n = U.step;
+  document.body.setAttribute('data-step', String(n));
+  document.querySelectorAll('.step').forEach(s => s.classList.toggle('on', s.getAttribute('data-s').split(' ').includes(String(n))));
+  buildStepper();
+  $('hWork').textContent = t(n === 3 ? 's3Title' : 's2Title');
+  $('workHelp').textContent = t(n === 3 ? 's3Help' : 's2Help');
+  $('btnBack').disabled = n === 1;
+  $('btnNext').disabled = n === STEPS;
+  $('nextLbl').textContent = n < STEPS ? t('nextTo', { s: t('s' + (n + 1)) }) : t('next');
+  $('stepOf').textContent = t('stepOf', { a: n, b: STEPS });
+  updateToolHelp();
+  layoutWork();
+  if (n === 2 || n === 3) { if (!U.view) fitView(); renderWork(); requestAnimationFrame(() => { layoutWork(); if (!langOnly) fitView(); renderWork(); }); }
+  else document.body.classList.remove('has-sel');
+  if (n === 4) open3D(); else if (v3) v3.pause();
+  if (n === 4 && v3 && langOnly) v3.update(sceneData());
+  if (n === 5) renderResults();
+  if (n === 6) renderSend();
+}
+$('btnBack').addEventListener('click', () => go(U.step - 1));
+$('btnNext').addEventListener('click', () => go(U.step + 1));
+$('langBtn').addEventListener('click', () => setLang(U.lang === 'ar' ? 'en' : 'ar', true));
+window.addEventListener('resize', () => { layoutWork(); scheduleRender(); });
+mqMobile.addEventListener && mqMobile.addEventListener('change', () => { U.view = null; layoutWork(); scheduleRender(); });
+window.addEventListener('pagehide', saveNow);
+
+// keyboard: rotate the selected camera with [ and ], delete with Delete, deselect with Escape
+document.addEventListener('keydown', e => {
+  if (U.step !== 3 || !U.sel) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (/INPUT|SELECT|TEXTAREA/.test(tag)) return;
+  const c = camById(U.sel); if (!c) return;
+  if (e.key === '[' || e.key === ']') { c.dir = normDeg(c.dir + (e.key === ']' ? 15 : -15)); changed(); scheduleRender(); }
+  if (e.key === 'Delete') $('btnDelCam').click();
+  if (e.key === 'Escape') selectCam(null);
+});
+
+/* ------------------------------------------------------------------ start */
+U.lang = initialLang();
+const restored = restore();
+if (!P.plan.rooms.length && P.state.userEdited === false && U.step >= 2) ensureRooms();
+syncInputs();
+setTab(U.tab);
+applyI18n();
+syncSector();
+if (restored && (U.step > 1 || P.cams.length)) toast(t('restored'));
+
+// Read-only hook for automated checks (no secrets, nothing sent).
+window.__planner = {
+  get project() { return P; }, get ui() { return U; },
+  coverage: () => cov(), bom: () => bom(), message: () => waText(), go, constants: C, sceneLoaded: () => !!v3
+};

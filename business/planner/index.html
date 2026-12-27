@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- مخطط نظرة ثمانية الذكي (/business/planner/). التتبع: نسخة مطابقة حرفيًا لسكربتات صفحة المنشآت (Google فقط + أحداث الـCRM).
+     الخط 42 فقط. لا Meta ولا TikTok ولا Snap. المخطط وصورته يبقيان على جهاز العميل. -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-325F73Z9SQ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-325F73Z9SQ', { content_group: 'business' });
+  gtag('config', 'AW-11514447422');
+</script>
+<script>
+  /* اللغة قبل الرسم لتجنب الوميض: ?lang ثم elb_lang ثم العربية */
+  (function () {
+    var l = '';
+    try { l = new URLSearchParams(location.search).get('lang') || ''; } catch (e) { l = ''; }
+    if (l !== 'ar' && l !== 'en') { try { l = localStorage.getItem('elb_lang') || ''; } catch (e) { l = ''; } }
+    if (l !== 'en') l = 'ar';
+    document.documentElement.lang = l;
+    document.documentElement.dir = l === 'en' ? 'ltr' : 'rtl';
+  })();
+</script>
+<title>مخطط نظرة ثمانية الذكي | صمّم نظام المراقبة لمنشأتك</title>
+<meta name="description" content="أداة مجانية من نظرة ثمانية: ارسم مخطط منشأتك وضع الكاميرات لترى التغطية والأجهزة المقترحة وسعة التسجيل، ثم أرسل الملخص على واتساب.">
+<link rel="canonical" href="https://eightlook-a.com/business/planner/">
+<meta name="theme-color" content="#111111">
+<link rel="icon" href="../img/logo.webp">
+<link rel="modulepreload" href="app.js">
+<link rel="stylesheet" href="planner.css">
+</head>
+<body data-step="1">
+<a class="skip noprint" href="#main" data-i18n="skip">تخطَّ إلى المحتوى</a>
+
+<header class="bar noprint">
+  <div class="wrap">
+    <a class="brand" href="../" data-i18n-aria="backToBusiness">
+      <img src="../img/logo.webp" alt="" width="40" height="40">
+      <span><b data-i18n="brand">نظرة ثمانية</b><small data-i18n="brandSub">مخطط نظرة ثمانية الذكي</small></span>
+    </a>
+    <div class="bar-acts">
+      <button id="langBtn" class="lang" type="button" data-i18n-aria="langAria" aria-label="التبديل إلى الإنجليزية"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/></svg><span data-i18n="langBtn">English</span></button>
+    </div>
+  </div>
+</header>
+
+<section class="intro noprint">
+  <div class="wrap">
+    <p class="kicker" data-i18n="introKicker">أداة تخطيط مجانية للمنشآت</p>
+    <h1 data-i18n="introTitle">صمّم نظام المراقبة لمنشأتك في دقائق</h1>
+    <p class="lead" data-i18n="introSub">اختر نوع المنشأة، ثم المخطط، ونقترح لك أماكن الكاميرات. ترى التغطية والأجهزة وسعة التسجيل، وترسل الملخص لنا على واتساب.</p>
+    <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 10 4-1.6 7-5.6 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="privacy">كل شيء يبقى على جهازك. لا يُرسل شيء إلا عندما تضغط زر واتساب، ولا تُرسل صورة المخطط أبدًا.</span></p>
+  </div>
+</section>
+
+<nav class="stepper noprint" data-i18n-aria="stepsAria" aria-label="خطوات المخطط">
+  <div class="wrap"><ol id="stepper"></ol></div>
+</nav>
+<p class="discbar noprint" role="note"><span aria-hidden="true">!</span><b data-i18n="disclaimer">النتائج تقديرية وتحتاج اعتماد الفني بعد معاينة الموقع.</b></p>
+
+<main id="main" class="noprint" tabindex="-1">
+  <div class="wrap">
+    <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
+
+    <!-- 1: المنشأة -->
+    <section class="step" data-s="1" aria-labelledby="h1s">
+      <h2 id="h1s" data-i18n="s1Title"></h2>
+      <p class="help" data-i18n="s1Help"></p>
+      <div class="facs" id="facs" role="radiogroup" data-i18n-aria="s1Title"></div>
+      <div class="grid2">
+        <div class="card">
+          <h3 data-i18n="detailsTitle"></h3>
+          <div class="fields">
+            <label><span data-i18n="area"></span><input id="inArea" type="number" min="50" max="10000" step="10" inputmode="numeric"></label>
+            <label><span data-i18n="floors"></span><input id="inFloors" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
+            <label><span data-i18n="days"></span><input id="inDays" type="number" min="7" max="180" step="1" inputmode="numeric"></label>
+            <label><span data-i18n="hours"></span><input id="inHours" type="number" min="1" max="24" step="1" inputmode="numeric"></label>
+          </div>
+          <fieldset class="seg"><legend data-i18n="activity"></legend>
+            <label><input type="radio" name="act" value="low"><span data-i18n="act_low"></span></label>
+            <label><input type="radio" name="act" value="med"><span data-i18n="act_med"></span></label>
+            <label><input type="radio" name="act" value="high"><span data-i18n="act_high"></span></label>
+          </fieldset>
+        </div>
+        <div class="card suggest">
+          <h3 data-i18n="suggestTitle"></h3>
+          <p class="big" id="sugText"></p>
+          <p class="help" id="sugNote"></p>
+          <div class="mini-plan" id="sugPlan" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="openrow">
+        <label class="btn ghost file"><input type="file" id="inProject" accept=".json,application/json"><span data-i18n="openProject"></span></label>
+        <span class="help small" data-i18n="openHelp"></span>
+        <button class="btn link sm" type="button" id="btnReset" data-i18n="startOver"></button>
+      </div>
+    </section>
+
+    <!-- 2 + 3: مساحة العمل (المخطط أولًا، والأدوات في ورقة سفلية على الجوال) -->
+    <section class="step work" data-s="2 3" aria-labelledby="hWork">
+      <div class="work-head">
+        <h2 id="hWork"></h2>
+        <p class="help" id="workHelp"></p>
+      </div>
+      <div class="work-grid">
+        <div class="stage-wrap">
+          <div class="stage" id="stage" dir="ltr">
+            <svg id="plan" role="img" data-i18n-aria="planAria" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg"></svg>
+            <div class="covbar" aria-live="polite" dir="auto">
+              <div class="covnum"><b id="covPct">0%</b> <span data-i18n="coverage"></span></div>
+              <div class="meter" aria-hidden="true"><i id="covMeter"></i></div>
+              <div class="camnum"><b id="camCnt">0</b> <span data-i18n="camCount"></span></div>
+            </div>
+            <div class="zoom" role="group">
+              <button type="button" id="zIn" data-i18n-aria="zoomIn" data-i18n-title="zoomIn">+</button>
+              <button type="button" id="zOut" data-i18n-aria="zoomOut" data-i18n-title="zoomOut">−</button>
+              <button type="button" id="zFit" data-i18n-aria="zoomFit" data-i18n-title="zoomFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="side" id="side">
+          <button type="button" class="grip" id="grip" aria-expanded="false" aria-controls="side"><i aria-hidden="true"></i><span class="sr" id="gripLbl"></span></button>
+          <!-- لوحة الخطوة 2 -->
+          <div class="panel" data-p="2">
+            <div class="tabs" role="tablist">
+              <button role="tab" type="button" data-tab="tpl" data-i18n="tabTemplate"></button>
+              <button role="tab" type="button" data-tab="draw" data-i18n="tabDraw"></button>
+              <button role="tab" type="button" data-tab="up" data-i18n="tabUpload"></button>
+            </div>
+            <div class="tabp" data-tabp="tpl" role="tabpanel">
+              <p class="help" data-i18n="tplHelp"></p>
+              <button class="btn pri wide" type="button" id="btnTpl" data-i18n="tplApply"></button>
+            </div>
+            <div class="tabp" data-tabp="draw" role="tabpanel">
+              <fieldset class="seg tools"><legend class="sr" data-i18n="toolsLabel"></legend>
+                <label><input type="radio" name="tool" value="select"><span data-i18n="tool_select"></span></label>
+                <label><input type="radio" name="tool" value="room"><span data-i18n="tool_room"></span></label>
+                <label><input type="radio" name="tool" value="door"><span data-i18n="tool_door"></span></label>
+              </fieldset>
+              <p class="help small" id="toolHelp"></p>
+              <label class="lbl"><span data-i18n="roomName"></span><input id="inRoomName" type="text" maxlength="30" disabled></label>
+              <div class="row">
+                <button class="btn ghost sm" type="button" id="btnDelRoom" data-i18n="delRoom" disabled></button>
+                <button class="btn ghost sm" type="button" id="btnClearRooms" data-i18n="clearRooms"></button>
+              </div>
+              <fieldset class="size"><legend data-i18n="planSize"></legend>
+                <label><span data-i18n="width"></span><input id="inW" type="number" min="5" max="200" step="0.5" inputmode="decimal"></label>
+                <label><span data-i18n="depth"></span><input id="inH" type="number" min="5" max="200" step="0.5" inputmode="decimal"></label>
+                <button class="btn ghost sm" type="button" id="btnSize" data-i18n="applySize"></button>
+              </fieldset>
+            </div>
+            <div class="tabp" data-tabp="up" role="tabpanel">
+              <p class="help" data-i18n="uploadHelp"></p>
+              <label class="btn pri file wide"><input type="file" id="inFile" accept="image/png,image/jpeg,image/webp"><span data-i18n="uploadBtn"></span></label>
+              <p class="help small" data-i18n="uploadPdfNote"></p>
+              <p class="warn" id="upMsg" role="status"></p>
+              <div id="bgCtl">
+                <label class="chk"><input type="checkbox" id="chkBg" checked><span data-i18n="bgShow"></span></label>
+                <label class="lbl"><span data-i18n="bgWidth"></span><input id="inBgW" type="number" min="5" max="400" step="0.5" inputmode="decimal"></label>
+                <label class="lbl"><span data-i18n="bgOpacity"></span><input id="inBgO" type="range" min="10" max="100" value="60"></label>
+                <button class="btn ghost sm" type="button" id="btnBgDel" data-i18n="bgRemove"></button>
+              </div>
+              <p class="help small" data-i18n="uploadThen"></p>
+            </div>
+            <p class="stat" id="roomStat"></p>
+          </div>
+
+          <!-- لوحة الخطوة 3 -->
+          <div class="panel" data-p="3">
+            <p class="help small hide-m" data-i18n="paletteHelp"></p>
+            <div class="palette" id="palette" role="group" data-i18n-aria="paletteAria"></div>
+            <p class="pending" id="pending" role="status" aria-live="polite"></p>
+            <div class="row">
+              <button class="btn pri" type="button" id="btnAuto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4L12 3ZM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15Z"/></svg><span data-i18n="autoPlace"></span></button>
+              <button class="btn ghost" type="button" id="btnClearCams" data-i18n="clearCams"></button>
+            </div>
+            <label class="chk"><input type="checkbox" id="chkBlind" checked><span data-i18n="showBlind"></span></label>
+            <p class="help small" data-i18n="handlesHelp"></p>
+            <p class="help small" data-i18n="nvrHelp"></p>
+          </div>
+        </aside>
+
+        <!-- خصائص الكاميرا: لوحة جانبية على الكمبيوتر وورقة سفلية على الجوال -->
+        <div class="sheet" id="sheet" role="region" aria-labelledby="hSel">
+          <div class="sheet-head">
+            <h3 id="hSel" data-i18n="selTitle"></h3>
+            <button type="button" class="btn ghost sm" id="btnDone" data-i18n="done"></button>
+          </div>
+          <p class="help" id="noSel" data-i18n="noSel"></p>
+          <div id="selBody" hidden>
+            <p class="selname" id="selName"></p>
+            <div class="typesel" id="selTypes" role="radiogroup" data-i18n-aria="type"></div>
+            <div class="row rot">
+              <button class="btn ghost sm" type="button" id="btnRotL" data-i18n="rotL"></button>
+              <button class="btn ghost sm" type="button" id="btnRotR" data-i18n="rotR"></button>
+              <button class="btn danger sm" type="button" id="btnDelCam" data-i18n="delCam"></button>
+            </div>
+            <details class="adv" id="advCam">
+              <summary data-i18n="advanced"></summary>
+              <label class="lbl"><span><span data-i18n="camDir"></span> <output id="oDir"></output></span><input id="selDir" type="range" min="0" max="359" step="1"></label>
+              <label class="lbl"><span><span data-i18n="fov"></span> <output id="oFov"></output></span><input id="selFov" type="range" min="20" max="360" step="1"></label>
+              <label class="lbl"><span><span data-i18n="range"></span> <output id="oRange"></output></span><input id="selRange" type="range" min="2" max="60" step="0.5"></label>
+              <label class="lbl"><span data-i18n="res"></span><select id="selRes"></select></label>
+              <p class="lens" id="selLens"></p>
+              <div class="dori">
+                <b data-i18n="doriTitle"></b>
+                <ul id="selDori"></ul>
+                <p class="help small" id="doriHelp"></p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4: ثلاثي الأبعاد (يُحمَّل عند فتحه فقط) -->
+    <section class="step" data-s="4" aria-labelledby="h4s">
+      <h2 id="h4s" data-i18n="s4Title"></h2>
+      <p class="help" data-i18n="s4Help"></p>
+      <div class="scene-wrap" id="sceneWrap">
+        <div class="scene" id="scene" role="img" data-i18n-aria="sceneAria"></div>
+        <p class="scene-msg" id="sceneMsg" role="status"></p>
+        <div class="scene-ctl">
+          <label class="chk dark"><input type="checkbox" id="chkSpin"><span data-i18n="rotateAuto"></span></label>
+          <button class="btn dark sm" type="button" id="btnTop" data-i18n="topView"></button>
+          <button class="btn dark sm" type="button" id="btnReset3d" data-i18n="resetView"></button>
+        </div>
+        <div class="scene-cov" id="sceneCov" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- 5: النتائج -->
+    <section class="step" data-s="5" aria-labelledby="h5s">
+      <h2 id="h5s" data-i18n="s5Title"></h2>
+      <div class="kpis" id="kpis"></div>
+      <div class="grid2 res">
+        <div class="card">
+          <h3 data-i18n="eqTitle"></h3>
+          <div class="tscroll"><table class="tbl" id="eqTable"></table></div>
+          <p class="help small" id="eqNotes"></p>
+          <p class="help small" data-i18n="noPrices"></p>
+        </div>
+        <div class="card">
+          <details class="adv" id="advCalc">
+            <summary data-i18n="howCalc"></summary>
+            <fieldset class="seg"><legend data-i18n="codecLabel"></legend>
+              <label><input type="radio" name="codec" value="h265"><span>H.265</span></label>
+              <label><input type="radio" name="codec" value="h264"><span>H.264</span></label>
+            </fieldset>
+            <p class="formula" data-i18n="formulaText"></p>
+            <div class="tscroll"><table class="tbl calc" id="calcTable"></table></div>
+            <h4 data-i18n="constTitle"></h4>
+            <div class="tscroll"><table class="tbl" id="constTable"></table></div>
+            <p class="help small" id="constNotes"></p>
+          </details>
+          <div class="savebox">
+            <button class="btn ghost" type="button" id="btnSave5"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span data-i18n="saveProject"></span></button>
+            <p class="help small" data-i18n="saveHelp"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6: الإرسال عبر واتساب (الخط 42) -->
+    <section class="step" data-s="6" aria-labelledby="h6s">
+      <h2 id="h6s" data-i18n="s6Title"></h2>
+      <p class="help" data-i18n="s6Help"></p>
+      <div class="grid2 send">
+        <div class="card">
+          <h3 data-i18n="sumTitle"></h3>
+          <div class="snap" id="quoteSnap" dir="ltr"></div>
+          <dl class="sum" id="quoteSum"></dl>
+        </div>
+        <div class="card sendcard">
+          <a class="btn wa big" id="btnWa" href="https://wa.me/966539917542" target="_blank" rel="noopener" data-track="whatsapp_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3Z"/></svg><span data-i18n="sendWa"></span></a>
+          <a class="btn call" id="btnCall" href="tel:+966539917542" data-call data-track="call_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2Z"/></svg><span data-i18n="callUs"></span></a>
+          <p class="help small" data-i18n="sendNote"></p>
+          <details class="adv">
+            <summary data-i18n="waPreview"></summary>
+            <pre class="wamsg" id="waMsg"></pre>
+          </details>
+          <h3 class="mt" data-i18n="moreActions"></h3>
+          <div class="row">
+            <button class="btn ghost" type="button" id="btnPrint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/></svg><span data-i18n="printBtn"></span></button>
+            <button class="btn ghost" type="button" id="btnSave6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span data-i18n="saveProject"></span></button>
+          </div>
+          <p class="help small" data-i18n="printHelp"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- التقرير: يظهر عند الطباعة فقط -->
+<article id="report" aria-labelledby="rTitle"></article>
+
+<footer class="nav noprint">
+  <div class="wrap">
+    <button class="btn ghost" type="button" id="btnBack" data-i18n="back"></button>
+    <span class="stepof" id="stepOf"></span>
+    <button class="btn pri" type="button" id="btnNext"><span id="nextLbl" data-i18n="next"></span></button>
+  </div>
+</footer>
+
+<!-- قطاعات الـCRM (قيم عربية ثابتة) يقرؤها سكربت التتبع المنسوخ من صفحة المنشآت. مخفية: يضبطها المخطط حسب نوع المنشأة. -->
+<div class="chips" id="chips" hidden aria-hidden="true"><button type="button" aria-pressed="false" tabindex="-1">مستودع</button><button type="button" aria-pressed="false" tabindex="-1">مصنع</button><button type="button" aria-pressed="false" tabindex="-1">شركة / مكتب</button><button type="button" aria-pressed="false" tabindex="-1">معرض</button><button type="button" aria-pressed="false" tabindex="-1">مطعم</button><button type="button" aria-pressed="false" tabindex="-1">عيادة</button><button type="button" aria-pressed="false" tabindex="-1">ورشة</button><button type="button" aria-pressed="false" tabindex="-1">أخرى</button></div>
+<!-- رابط مخفي يملؤه سكربت التتبع برمز الطلب؛ يقرأ المخطط الرمز منه حتى تتطابق الرسالة والحدث. -->
+<a id="waRef" href="https://wa.me/966539917542" data-wa hidden aria-hidden="true" tabindex="-1"></a>
+<div class="sr" id="live" aria-live="polite"></div>
+<script>
+(function () {
+  'use strict';
+  // ===== صفحة المنشآت: إعدادات مستقلة عن صفحة الأفراد =====
+  // كل مفاتيح التخزين تبدأ بـ elb_ حتى لا تقرأ الصفحتان بيانات بعضهما.
+  var WA_NUMBER = '966539917542';
+  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+  var TTL = 30 * 24 * 60 * 60 * 1000;
+  var CRM_EVENTS = { whatsapp_click: 1, call_click: 1 };
+
+  // عنوان استقبال الأحداث حسب مكان تشغيل الصفحة: الإنتاج فقط على الدومين الحقيقي.
+  // أي مكان آخر (معاينة محلية) يرسل إلى الخادم المحلي، أو إلى ?crm=<origin> إن كان محليًا، ولا يرسل للإنتاج أبدًا.
+  var CRM_URL = (function () {
+    var h = window.location.hostname;
+    if (h === 'eightlook-a.com' || h === 'www.eightlook-a.com') {
+      return 'https://eightlook-crm-server-production.up.railway.app/api/public/marketing-events';
+    }
+    var o = '';
+    try { o = new URLSearchParams(window.location.search).get('crm') || ''; } catch (e) { o = ''; }
+    if (!/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(o)) o = 'http://127.0.0.1:8411';
+    return o + '/api/public/marketing-events';
+  })();
+
+  function sGet(st, k) { try { return window[st].getItem(k); } catch (e) { return null; } }
+  function sSet(st, k, v) { try { window[st].setItem(k, v); } catch (e) { /* تجاهل */ } }
+  function sDel(st, k) { try { window[st].removeItem(k); } catch (e) { /* تجاهل */ } }
+
+  // ===== UTM: يُحفظ 30 يومًا من أول زيارة بالحملة =====
+  function loadUtm() {
+    var o = null;
+    try { o = JSON.parse(sGet('localStorage', 'elb_utm') || 'null'); } catch (e) { o = null; }
+    var t = o && Date.parse(o.utm_captured_at || '');
+    if (o && !isNaN(t) && (Date.now() - t) < TTL) return o;
+    if (o) sDel('localStorage', 'elb_utm');
+    return {};
+  }
+  var utm = (function () {
+    var q = new URLSearchParams(window.location.search), found = {}, stored = loadUtm();
+    UTM_KEYS.forEach(function (k) { var v = q.get(k); if (v) found[k] = v.trim().slice(0, 100); });
+    if (!Object.keys(found).length) return stored;
+    var same = UTM_KEYS.every(function (k) { return (found[k] || '') === (stored[k] || ''); });
+    found.utm_captured_at = (same && stored.utm_captured_at) ? stored.utm_captured_at : new Date().toISOString();
+    sSet('localStorage', 'elb_utm', JSON.stringify(found));
+    return found;
+  })();
+
+  // ===== معرّفات نقر Google: gclid / gbraid / wbraid تُحفظ 30 يومًا =====
+  var CLICK_ID_RE = /^[A-Za-z0-9_.~-]{1,200}$/;
+  function clickId(param) {
+    var key = 'elb_' + param, v = '';
+    try { v = (new URLSearchParams(window.location.search).get(param) || '').trim(); } catch (e) { v = ''; }
+    if (CLICK_ID_RE.test(v)) { sSet('localStorage', key, JSON.stringify({ v: v, at: new Date().toISOString() })); return v; }
+    var o = null;
+    try { o = JSON.parse(sGet('localStorage', key) || 'null'); } catch (e) { o = null; }
+    var t = o && Date.parse(o.at || '');
+    if (o && CLICK_ID_RE.test(o.v || '') && !isNaN(t) && (Date.now() - t) < TTL) return o.v;
+    if (o) sDel('localStorage', key);
+    return '';
+  }
+  var gclick = { gclid: clickId('gclid'), gbraid: clickId('gbraid'), wbraid: clickId('wbraid') };
+
+  // ===== رمز الطلب: نفس صيغة الصفحة الرئيسية (5 أحرف) حتى يتعرّف عليه الـCRM =====
+  var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function newRef() {
+    var out = '';
+    try { var b = crypto.getRandomValues(new Uint8Array(5)); for (var i = 0; i < 5; i++) out += ALPHA[b[i] % 32]; }
+    catch (e) { for (var j = 0; j < 5; j++) out += ALPHA[Math.floor(Math.random() * 32)]; }
+    return out;
+  }
+  var refCode = (function () {
+    var v = sGet('sessionStorage', 'elb_ref_code');
+    if (!/^[A-HJ-NP-Z2-9]{5}$/.test(v || '')) { v = newRef(); sSet('sessionStorage', 'elb_ref_code', v); }
+    return v;
+  })();
+
+  function uuid() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      var b = crypto.getRandomValues(new Uint8Array(16));
+      b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+      var h = [].map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+      return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+    } catch (e) { return null; }
+  }
+  function stableId(st, key) {
+    var v = sGet(st, key);
+    if (!v) { v = uuid(); if (v) sSet(st, key, v); }
+    return v;
+  }
+
+  // ===== نوع المنشأة (اختياري) يُضاف للرسالة وللحدث =====
+  var sector = '';
+  var chips = document.querySelectorAll('#chips button');
+  chips.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var on = b.getAttribute('aria-pressed') !== 'true';
+      chips.forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sector = on ? b.textContent.trim() : '';
+      setLinks();
+    });
+  });
+
+  // الرسالة تبدأ دائمًا بـ«[منشأة]» وتنتهي برمز الطلب.
+  function message() {
+    return '[منشأة] السلام عليكم، أبغى معاينة لنظام مراقبة' + (sector ? ' – ' + sector : '') + '.\n\n#' + refCode;
+  }
+  function setLinks() {
+    var href = 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(message());
+    document.querySelectorAll('a[data-wa]').forEach(function (a) { a.setAttribute('href', href); });
+  }
+  setLinks();
+
+  // fire-and-forget: فشل الـCRM لا يمنع واتساب ولا الاتصال
+  function sendToCrm(name, id) {
+    try {
+      if (!id || typeof window.fetch !== 'function') return;
+      var now = new Date().toISOString();
+      var body = {
+        event_id: id, event_type: name, occurred_at: now, timestamp: now,
+        page_url: window.location.href, referrer: document.referrer || '',
+        utm_source: utm.utm_source || '', utm_medium: utm.utm_medium || '', utm_campaign: utm.utm_campaign || '',
+        utm_content: utm.utm_content || '', utm_term: utm.utm_term || '', utm_captured_at: utm.utm_captured_at || '',
+        visitor_id: stableId('localStorage', 'elb_visitor_id'), session_id: stableId('sessionStorage', 'elb_session_id'),
+        ref_code: refCode, gclid: gclick.gclid, gbraid: gclick.gbraid, wbraid: gclick.wbraid,
+        site_type: sector
+      };
+      fetch(CRM_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body), keepalive: true, credentials: 'omit' })
+        .catch(function () { /* تجاهل */ });
+    } catch (e) { /* تجاهل */ }
+  }
+
+  // Google Analytics فقط (بلا تحويلات إعلانية للنقرات)
+  function track(name) {
+    var id = CRM_EVENTS[name] ? uuid() : null;
+    if (typeof window.gtag === 'function') {
+      window.gtag('event', name, {
+        page_path: window.location.pathname, segment: 'business', site_type: sector || '(none)',
+        utm_campaign: utm.utm_campaign || '(none)', utm_term: utm.utm_term || '(none)'
+      });
+    }
+    if (id) sendToCrm(name, id);
+  }
+  document.querySelectorAll('[data-track]').forEach(function (el) {
+    el.addEventListener('click', function () { track(el.getAttribute('data-track')); });
+  });
+})();
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

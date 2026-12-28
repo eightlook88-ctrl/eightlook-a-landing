@@ -715,6 +715,7 @@ function updateCovHint() {
   if (ADV && advKey === advKeyNow()) return paintWeak(ADV);
   // the advice runs the optimiser: wait until the customer pauses, and keep the buttons off meanwhile
   $('btnAddSug').hidden = true; $('btnImprove').hidden = true; $('weakText').textContent = ''; $('weakDoorTxt').textContent = '';
+  $('weakWhy').textContent = ''; $('weakMore').hidden = true;
   clearTimeout(advTimer);
   advTimer = setTimeout(() => { if (U.step === 3 && !U.fast && weakNow()) paintWeak(advice()); }, 250);
 }
@@ -725,9 +726,37 @@ function paintWeak(A) {
   const u = rc.doors.entrances - rc.doors.entrancesCovered, dd = rc.doors.doors - rc.doors.doorsCovered;
   $('weakDoorTxt').textContent = [u ? t('weakEnt', { n: u }) : '', dd ? t('weakDoors', { n: dd }) : ''].filter(Boolean).join(' ');
   $('btnAddSug').hidden = !n; $('btnAddSug').textContent = t('weakAdd', { n });
+  paintWeakRooms(A, n);
   const imp = A.improve && A.improve.worth;
   $('btnImprove').hidden = !imp; if (imp) $('btnImprove').textContent = t('weakImprove', { c: pctOf(A.improve.cov) });
 }
+/* v5: why the extra cameras are suggested (the weakest areas, from the same coverage grid) and an expandable
+ * per-area table: area, size, covered now, covered after the suggested cameras. Privacy rooms are never listed
+ * as weak; they get one line. A room is "weak" under C.WEAK.minCoverage, the threshold the whole plan uses. */
+function paintWeakRooms(A, n) {
+  const pr = (q) => q && q[0] ? q[1] / q[0] : null;
+  const rows = P.plan.rooms.filter(r => !isExcluded(r, C) && A.rooms && A.rooms[r.id] && A.rooms[r.id][0])
+    .map(r => ({ r, now: pr(A.rooms[r.id]), after: n && A.add && A.add.rooms ? pr(A.add.rooms[r.id]) : null }))
+    .sort((a, b) => a.now - b.now || roomsAreaOf(b.r) - roomsAreaOf(a.r));
+  const weakRows = rows.filter(x => x.now < C.WEAK.minCoverage);
+  const items = weakRows.slice(0, 3).map(x => t(x.now < 0.005 ? 'weakWhyNone' : 'weakWhyPart', { r: roomLabel(x.r), p: pctOf(x.now) }));
+  if (weakRows.length > 3) items.push(t('weakWhyMore', { n: weakRows.length - 3 }));
+  $('weakWhy').textContent = items.length ? t('weakWhy', { l: items.join(t('weakWhySep')) }) : '';
+  const priv = P.plan.rooms.filter(r => isExcluded(r, C)).length;
+  const more = $('weakMore');
+  const gk = geoKey(); if (gk !== weakMoreGeo) { more.open = false; weakMoreGeo = gk; }   // a new plan starts collapsed
+  more.hidden = !rows.length;
+  if (!rows.length) return;
+  $('weakMoreSum').textContent = t('weakMore', { n: rows.length });
+  const td = (v, c) => '<td' + (c ? ' class="' + c + '"' : '') + '>' + esc(v) + '</td>';
+  $('weakTbl').innerHTML = '<table class="weak-tbl"><thead><tr><th>' + esc(t('weakColRoom')) + '</th><th>' + esc(t('weakColArea')) + '</th><th>' +
+    esc(t('weakColNow')) + '</th>' + (n ? '<th>' + esc(t('weakColAfter')) + '</th>' : '') + '</tr></thead><tbody>' +
+    rows.map(x => '<tr' + (x.now < C.WEAK.minCoverage ? ' class="is-weak"' : '') + '>' + td(roomLabel(x.r)) + td(fmt(roomsAreaOf(x.r)) + ' ' + t('u_m2')) +
+      td(pctOf(x.now)) + (n ? td(x.after == null ? '—' : pctOf(x.after), x.after != null && x.after > x.now + 0.005 ? 'up' : '') : '') + '</tr>').join('') +
+    '</tbody></table>' + (priv ? '<p class="weak-priv">' + esc(t('weakPriv', { n: priv })) + '</p>' : '');
+}
+let weakMoreGeo = '';
+function roomsAreaOf(r) { return Math.round(r.w * r.h); }
 $('btnAddSug').addEventListener('click', () => {
   const A = advice(); if (!A.add || !A.add.n) return;
   const add = A.add.cams.map(c => ({ ...c, id: nextId('c') }));

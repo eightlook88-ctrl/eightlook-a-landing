@@ -54,6 +54,7 @@ export function computeCoverage(plan, C) {
   while ((plan.W / step) * (plan.H / step) > C.COVERAGE_MAX_CELLS) step *= 2;
   const nx = Math.ceil(plan.W / step), ny = Math.ceil(plan.H / step);
   let cells = 0, covered = 0;
+  const rooms = {};                 // v5: per room [cells, covered] (privacy rooms are not counted)
   const blind = [];
   for (let j = 0; j < ny; j++) {
     const y = (j + 0.5) * step;
@@ -67,11 +68,12 @@ export function computeCoverage(plan, C) {
         cells++;
         for (let k = 0; k < plan.cams.length && !seen; k++) seen = sees(plan.cams[k], x, y, W);
         if (seen) covered++;
+        const q = rooms[rm.id] || (rooms[rm.id] = [0, 0]); q[0]++; if (seen) q[1]++;
       }
       if (inside && !seen) { if (run < 0) run = i; }
       else if (run >= 0) { blind.push([run * step, j * step, (i - run) * step, step]); run = -1; }
     }
     if (run >= 0) blind.push([run * step, j * step, (nx - run) * step, step]);
   }
-  return { cov: cells ? covered / cells : 0, cells, covered, step, blind, vis, walls: W, doors: doorStatus(plan, plan.cams, C, W) };
+  return { cov: cells ? covered / cells : 0, cells, covered, rooms, step, blind, vis, walls: W, doors: doorStatus(plan, plan.cams, C, W) };
 }

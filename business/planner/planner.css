@@ -377,6 +377,16 @@ body:not([data-step="3"]) #weakCard{display:none}
 .legend3d i{display:inline-block;width:18px;height:12px;border-radius:3px;background:repeating-linear-gradient(45deg,#8d8780 0 3px,#d9d5cf 3px 6px);flex:none}
 @media (max-width:900px){.weak{font-size:13.5px;padding:8px 10px;margin:6px 0}}
 @media print{.weak .btn{display:none}}
+/* v5: reason line + expandable per-area table in the weak card */
+.weak-more{margin:2px 0 4px}
+.weak-more summary{cursor:pointer;font-weight:700;color:var(--bad);min-height:32px;display:flex;align-items:center;gap:6px}
+.weak-tbl{width:100%;border-collapse:collapse;font-size:13px;margin:4px 0;background:#fff;border-radius:8px}
+.weak-tbl th,.weak-tbl td{padding:4px 6px;border-bottom:1px solid #f1d9d5;text-align:start;white-space:nowrap}
+.weak-tbl td:first-child{white-space:normal}
+.weak-tbl th{color:#8a4a44;font-weight:600}
+.weak-tbl tr.is-weak td{color:var(--bad);font-weight:700}
+.weak-tbl tr td.up{color:#1d6b2c;font-weight:700}
+.weak-priv{font-size:12.5px;color:#6b4a46}
 .scene-cov b.bad{color:#FF8A80}
 @media (max-width:900px){
   .weak{margin:2px 0 8px}

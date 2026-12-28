@@ -356,7 +356,7 @@ export function coverageAdvice(plan, cams, fac, C, nextId, model) {
   const now = covOf(cams);
   const isWeak = r => r.cov < Wk.minCoverage || r.doors.entrancesCovered < r.doors.entrances;
   const weak = plan.rooms.some(r => !isExcluded(r, C)) && isWeak(now);
-  const res = { weak, cov: now.cov, doors: now.doors, add: null, improve: null };
+  const res = { weak, cov: now.cov, doors: now.doors, rooms: now.rooms, add: null, improve: null };
   if (!weak) return res;
   const M = model || buildModel(plan, fac, C, true);
   // 1. extra cameras: one greedy run from the customer's cameras (up to WEAK.maxExtra), then the shortest prefix
@@ -374,7 +374,7 @@ export function coverageAdvice(plan, cams, fac, C, nextId, model) {
   if (!real) real = now;
   let k = 0;
   const addCams = extra.map(c => toCam(c, nextId || (p => p + 'x' + (k++))));
-  res.add = { cams: addCams, n: addCams.length, cov: real.cov, doors: real.doors, reached: !isWeak(real) };
+  res.add = { cams: addCams, n: addCams.length, cov: real.cov, doors: real.doors, rooms: real.rooms, reached: !isWeak(real) };
   // 2. improve positions: same number of cameras, each may move to a better candidate spot
   if (cams.length) {
     const r = optimise(M, C, cams.map(c => ({ ...c })), 0, { moveFixed: true });

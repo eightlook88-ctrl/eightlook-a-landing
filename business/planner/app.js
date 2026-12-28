@@ -637,7 +637,8 @@ let popTimer = 0;
 function popCam(id) {
   if (mqReduce.matches) return;
   U.pop = id; clearTimeout(popTimer);
-  popTimer = setTimeout(() => { U.pop = null; }, 700);
+  // count the 0.7 s from the frame that draws the new camera, so a busy main thread cannot skip the pop
+  requestAnimationFrame(() => { clearTimeout(popTimer); popTimer = setTimeout(() => { U.pop = null; }, 700); });
 }
 function sweepCones() { if (!mqReduce.matches) U.sweep = Date.now() + 1500; }
 function updateCovHint() {

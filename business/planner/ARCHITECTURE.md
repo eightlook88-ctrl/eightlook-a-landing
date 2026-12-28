@@ -28,7 +28,7 @@ The only build step is the 3D chunk, which is committed already built.
 | `bom.js` | `calcBom(p, C)`: equipment rows keyed `cam_*`, `nvr`, `hdd`, `poe`, `cable`, `rack`, `monitor`. There are no prices. |
 | `optics.js` | `doriDist` and `lensMm`. |
 | `templates.js` | Facility layouts as data (`LAYOUTS`), `makeTemplate`, `autoDoors`, `suggestCount`. |
-| `autoplace.js` | `autoPlace(plan, fac, C, nextId)`: the first layout. One camera budget per floor (`cameraBudget` = max(MIN_CAMERAS_PER_FLOOR, ceil(room area / CAMERA_DENSITY_M2))), shared out by room role (`ROOM_ROLE`: key rooms first, then the equipment room, then optional rooms; private rooms get none) in `allocate`. Step 1 shows the same count. |
+| `autoplace.js` | `autoPlace(plan, fac, C, nextId)`: the first layout. One camera budget per floor (`cameraBudget` = max(MIN_CAMERAS_PER_FLOOR, ceil(room area / CAMERA_DENSITY_M2))), shared out by room role (`ROOM_ROLE`) in `allocate`: one camera per key room (largest first) and their extras, then one per optional room of at least `AUTO.optMinM2`, then the equipment room, then optional extras, then smaller optional rooms if anything is left; private rooms get none. Step 1 shows the same count. |
 | `project.js` | The project schema: `newProject`, `parseProject` (validates, clamps and migrates), `serializeProject`, and the state wrapper. |
 | `message.js` | The WhatsApp message contract: `buildMessage` and `SECTOR_AR`. |
 

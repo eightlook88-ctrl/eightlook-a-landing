@@ -67,7 +67,10 @@ export const I18N = {
     weakNoteEnt: '، ومداخل غير مغطاة: {n}', weakBack: 'ارجع إلى الكاميرات',
     exclChk: 'منطقة خصوصية (بلا كاميرات، خارج التغطية)', exclLabel: 'منطقة خصوصية — مستثناة',
     exclOn: 'صارت «{r}» منطقة خصوصية مستثناة.', exclOnCams: 'صارت «{r}» منطقة خصوصية مستثناة، وأُزيلت {n} منها.', exclOff: 'لم تعد «{r}» مستثناة.',
-    exclNoCam: 'هذه منطقة خصوصية مستثناة؛ لا توضع فيها كاميرات.', exclLegend: 'منطقة خصوصية مستثناة (بلا كاميرات وخارج النسبة)',
+    exclNoCam: 'هذه منطقة خصوصية مستثناة؛ لا توضع فيها كاميرات.',
+    exclNoNvr: 'لا يوضع جهاز التسجيل (NVR) داخل منطقة خصوصية؛ ضعه في الاستقبال أو المكتب أو غرفة الأجهزة.',
+    nvrMovedOut: 'ونُقل جهاز التسجيل (NVR) إلى «{r}» خارج منطقة الخصوصية.',
+    nvrInPrivacy: 'تنبيه: جهاز التسجيل (NVR) داخل منطقة خصوصية؛ انقله إلى منطقة إدارية مشتركة.', exclLegend: 'منطقة خصوصية مستثناة (بلا كاميرات وخارج النسبة)',
     previewNoPrint: 'الطباعة وتنزيل الملفات غير متاحة في المعاينة الخاصة. استخدم «انسخ رمز المشروع».',
 
     s2Title: 'مخطط المكان',
@@ -259,7 +262,10 @@ export const I18N = {
     weakNoteEnt: ', entrances not covered: {n}', weakBack: 'Back to cameras',
     exclChk: 'Privacy zone (no cameras, left out of coverage)', exclLabel: 'Privacy zone — excluded',
     exclOn: '“{r}” is now an excluded privacy zone.', exclOnCams: '“{r}” is now an excluded privacy zone; {n} removed from it.', exclOff: '“{r}” is no longer excluded.',
-    exclNoCam: 'This is an excluded privacy zone; cameras cannot go here.', exclLegend: 'Excluded privacy zone (no cameras, not counted)',
+    exclNoCam: 'This is an excluded privacy zone; cameras cannot go here.',
+    exclNoNvr: 'The recorder (NVR) cannot go in a privacy zone; place it in reception, an office or the equipment room.',
+    nvrMovedOut: 'The recorder (NVR) was moved to “{r}”, outside the privacy zone.',
+    nvrInPrivacy: 'Note: the recorder (NVR) is inside a privacy zone; move it to a shared admin area.', exclLegend: 'Excluded privacy zone (no cameras, not counted)',
     previewNoPrint: 'Printing and file downloads are not available in the private preview. Use “Copy project code”.',
 
     s2Title: 'Site plan',

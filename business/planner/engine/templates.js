@@ -4,7 +4,7 @@
  * (or to its largest neighbour when no hub touches it); hubs connect to each other.
  * Openings between a hall and a loading area / work bay are wide (C.WIDE_OPENING_W_M).
  * Facility entrances (v3) are added on outside walls from ENTRANCES. Exam rooms start as excluded (excl: true). */
-import { sharedEdges, snapTo, clamp } from './geometry.js';
+import { sharedEdges, snapTo, clamp, isExcluded } from './geometry.js';
 
 export const FACILITIES = ['warehouse', 'factory', 'office', 'showroom', 'restaurant', 'clinic', 'workshop', 'other'];
 
@@ -93,7 +93,7 @@ export function makeTemplate(fac, area, C, nextId) {
       excl: !!(C.ROOM_ROLE && C.ROOM_ROLE[key] === 'private') };
   });
   const openings = autoDoors(rooms, C, nextId).concat(entranceDoors(fac, rooms, W, H, C, nextId));
-  return { W, H, rooms, openings, nvr: defaultNvr(rooms) };
+  return { W, H, rooms, openings, nvr: defaultNvr(rooms, C) };
 }
 
 /** Entrance openings on the outside walls of a sample layout (see ENTRANCES). */
@@ -114,10 +114,26 @@ export function entranceDoors(fac, rooms, W, H, C, nextId) {
   return out;
 }
 
-/** Recorder default: in the equipment room, else the last room. */
-export function defaultNvr(rooms) {
-  const srv = rooms.find(r => r.key === 'r_server') || rooms[rooms.length - 1];
+/** Rooms the recorder may go in by default, best first: the equipment room, then a staffed shared admin area. */
+export const NVR_ROOM_KEYS = ['r_server', 'r_office', 'r_reception'];
+/** Recorder default (v4): never inside an excluded (privacy) room. The equipment room, else an office, else
+ *  reception, else the last room that is not excluded (v3 took the last room, which put the clinic recorder in an
+ *  exam room). Only when every room is excluded does it fall back to the last room. */
+export function defaultNvr(rooms, C) {
+  const open = rooms.filter(r => !isExcluded(r, C));
+  let srv = null;
+  for (const k of NVR_ROOM_KEYS) { srv = open.find(r => r.key === k); if (srv) break; }
+  if (!srv) srv = open[open.length - 1] || rooms[rooms.length - 1];
   return srv ? { x: srv.x + srv.w / 2, y: srv.y + srv.h * 0.78 } : { x: 1, y: 1 };
+}
+/** Is the recorder inside an excluded (privacy) room? */
+export function nvrInPrivacy(plan, nvr, C) {
+  if (!nvr) return null;
+  for (let i = plan.rooms.length - 1; i >= 0; i--) {
+    const r = plan.rooms[i];
+    if (nvr.x > r.x && nvr.x < r.x + r.w && nvr.y > r.y && nvr.y < r.y + r.h) return isExcluded(r, C) ? r : null;
+  }
+  return null;
 }
 
 /** First suggestion: cameras for the area and facility type (all floors). `area` = floor area without excluded rooms. */

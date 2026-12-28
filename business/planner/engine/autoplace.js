@@ -231,7 +231,8 @@ function optimise(M, C, fixed, nAdd, opts) {
   const gainOf = j => { let g = 0; const v = M.cands[j].view; for (let k = 0; k < v.length; k++) if (!cnt[v[k]]) g += M.w[v[k]]; return g; };
   const add = j => { chosen.push(j); used[j] = 1; for (const i of M.cands[j].view) cnt[i]++; const r = M.cands[j].room; perRoom.set(r, (perRoom.get(r) || 0) + 1); };
   const minN = o.minN || 0;
-  for (let n = 0; n < nAdd; n++) {
+  if (o.seed != null && nAdd > 0 && allowed(o.seed)) add(o.seed);     // multi-start: this candidate goes first
+  for (let n = chosen.length; n < nAdd; n++) {
     let best = -1, bg = 1e-6;
     for (let j = 0; j < M.cands.length; j++) {
       if (used[j]) continue;
@@ -308,9 +309,28 @@ export function autoPlace(plan, fac, C, nextId, model) {
   if (!budget) return [];
   const M = model || buildModel(plan, fac, C);
   if (!M.cands.length) return [];
-  const r = optimise(M, C, [], budget, { minN: Math.min(C.MIN_CAMERAS_PER_FLOOR, budget), fill: true });
-  return r.chosen.map(c => toCam(c, nextId));
+  const opts = { minN: Math.min(C.MIN_CAMERAS_PER_FLOOR, budget), fill: true };
+  let best = optimise(M, C, [], budget, opts), bestW = seenWeight(M, best.cnt);
+  // v4 multi-start: greedy + one swap pass can stop in a local optimum (clinic 150 m2: reception + waiting room,
+  // when reception + corridor scores higher on the same weights). Start once more from the best spot of every
+  // room the first result left without a camera, and keep a strictly better total. Deterministic: rooms in plan
+  // order, ties keep the earlier result.
+  const firstOf = new Map();
+  for (let j = 0; j < M.cands.length; j++) {
+    const c = M.cands[j]; let g = 0; for (const i of c.view) g += M.w[i];
+    const f = firstOf.get(c.room); if (!f || g > f.g + 1e-9) firstOf.set(c.room, { j, g });
+  }
+  const hosted = new Set(best.chosen.map(c => c.room));
+  for (const [room, f] of firstOf) {
+    if (hosted.has(room)) continue;
+    const r = optimise(M, C, [], budget, { ...opts, seed: f.j }), w = seenWeight(M, r.cnt);
+    if (w > bestW + 1e-6) { best = r; bestW = w; }
+  }
+  return best.chosen.map(c => toCam(c, nextId));
 }
+
+/** Total weight of the samples at least one camera sees. */
+function seenWeight(M, cnt) { let w = 0; for (let i = 0; i < M.S.length; i++) if (cnt[i]) w += M.w[i]; return w; }
 
 /** Share of sample floor area seen when the counters are `cnt` (sample estimate, for the loops only). */
 function estCov(M, cnt) {

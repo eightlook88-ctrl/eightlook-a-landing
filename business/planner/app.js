@@ -7,7 +7,7 @@ import { clamp, snapTo, normDeg, angDiff, rad, roomAt, roomsArea, nearestEdge, o
 import { computeCoverage } from './engine/coverage.js';
 import { calcBom, countByType } from './engine/bom.js';
 import { doriDist, lensMm } from './engine/optics.js';
-import { makeTemplate, suggestCount, FACILITIES, defaultNvr } from './engine/templates.js';
+import { makeTemplate, suggestCount, FACILITIES, defaultNvr, nvrInPrivacy } from './engine/templates.js';
 import { autoPlace, coverageAdvice, buildModel } from './engine/autoplace.js';
 import { newProject, parseProject, serializeProject, wrapState, unwrapState, STATE_KEY } from './engine/project.js';
 import { buildMessage, SECTOR_AR } from './engine/message.js';
@@ -290,21 +290,6 @@ function planMarkup(o) {
     out.push('<g data-door="' + d.id + '" pointer-events="none"><path d="M' + hx + ' ' + hy + 'L' + lx + ' ' + ly + 'M' + lx + ' ' + ly + 'A' + L + ' ' + L + ' 0 0 ' + (d.o === 'h' ? 0 : 1) + ' ' + ex + ' ' + ey + '" fill="none" stroke="#A85400" stroke-width="1.4" stroke-dasharray="' + (d.len > 1.5 ? '5 4' : '0') + '" vector-effect="non-scaling-stroke"/>' +
       '<path d="M' + hx + ' ' + hy + 'L' + ex + ' ' + ey + '" stroke="#F48C2C" stroke-width="2" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></g>');
   }
-  if (o.edit && U.step === 2 && U.selRoom) {
-    const r = roomById(U.selRoom);
-    if (r) {
-      out.push('<rect x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="none" stroke="#D9741A" stroke-width="3" stroke-dasharray="8 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
-      if (drawTool() === 'select') {
-        const hr = 7 * k * (coarse ? 1.3 : 1), hit = hr * (coarse ? 3 : 2.4);
-        for (const [hn, hx, hy] of [['nw', r.x, r.y], ['ne', r.x + r.w, r.y], ['sw', r.x, r.y + r.h], ['se', r.x + r.w, r.y + r.h]]) {
-          out.push('<g data-rh="' + hn + '" class="rh"><circle cx="' + hx * S + '" cy="' + hy * S + '" r="' + hit + '" fill="transparent"/><rect x="' + (hx * S - hr) + '" y="' + (hy * S - hr) + '" width="' + hr * 2 + '" height="' + hr * 2 + '" rx="' + hr * .3 + '" fill="#fff" stroke="#D9741A" stroke-width="2.5" vector-effect="non-scaling-stroke"/></g>');
-        }
-        if (drag && (drag.kind === 'rmove' || drag.kind === 'rsize')) {
-          out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + (r.y * S - 10 * k) + '" font-size="' + (12.5 * k).toFixed(1) + '" text-anchor="middle" fill="#9A4D00" font-weight="800" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3 * k).toFixed(1) + '">' + fmt(r.w, 1) + ' × ' + fmt(r.h, 1) + ' ' + t('u_m') + '</text>');
-        }
-      }
-    }
-  }
   // v3: doors and entrances no camera sees (step 3 and the static plans), a red ring with an exclamation mark
   if ((o.edit ? U.step === 3 : true) && rc.doors) {
     const rr = 9 * k;
@@ -339,17 +324,20 @@ function planMarkup(o) {
       }
     }
   }
+  // v4: at step 2 (rooms) the recorder and the cameras are dimmed and take no pointer input, so they never cover a
+  // room's corner handles (those are drawn last, on top); step 3 and the static plans are unchanged
+  const roomEdit = o.edit && U.step === 2, quiet = roomEdit ? ' pointer-events="none" opacity=".45" data-quiet="1"' : '';
   // recorder
   const ns = 13 * k;
-  out.push('<g data-nvr="1" transform="translate(' + P.nvr.x * S + ' ' + P.nvr.y * S + ')">' +
-    (o.edit ? '<circle r="' + (24 * k) + '" fill="transparent"/>' : '') +
+  out.push('<g data-nvr="1"' + quiet + ' transform="translate(' + P.nvr.x * S + ' ' + P.nvr.y * S + ')">' +
+    (o.edit && !roomEdit ? '<circle r="' + (24 * k) + '" fill="transparent"/>' : '') +
     '<rect x="' + (-ns * 1.3) + '" y="' + (-ns * .75) + '" width="' + (ns * 2.6) + '" height="' + (ns * 1.5) + '" rx="' + (3 * k) + '" fill="#111" stroke="#F48C2C" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
     '<text y="' + (ns * .05) + '" font-size="' + (ns * .72).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#FFA24D" font-weight="800" font-family="Segoe UI,Arial,sans-serif">NVR</text></g>');
   // cameras
   P.cams.forEach((c, i) => {
     const r = 11 * k, cx = c.x * S, cy = c.y * S, isSel = o.edit && U.sel === c.id, a = rad(c.dir);
-    let g = '<g data-cam="' + c.id + '"' + (o.edit && U.pop === c.id ? ' class="pop" style="transform-origin:' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px"' : '') + '>';
-    if (o.edit) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * (coarse ? 2.4 : 2)) + '" fill="transparent"/>';
+    let g = '<g data-cam="' + c.id + '"' + quiet + (o.edit && U.pop === c.id ? ' class="pop" style="transform-origin:' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px"' : '') + '>';
+    if (o.edit && !roomEdit) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * (coarse ? 2.4 : 2)) + '" fill="transparent"/>';
     if (isSel) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 1.6) + '" fill="none" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/>';
     if (c.fov < 360) g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * r * 1.9) + '" y2="' + (cy + Math.sin(a) * r * 1.9) + '" stroke="#111" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
     const dark = c.type === 'ptz';
@@ -371,6 +359,22 @@ function planMarkup(o) {
         const af = rad(c.dir + c.fov / 2), fd = (coarse ? 108 : 96) * k;
         const fx = cxs + Math.cos(af) * fd, fy = cys + Math.sin(af) * fd;
         out.push('<g data-h="fov"><circle cx="' + fx + '" cy="' + fy + '" r="' + hit + '" fill="transparent"/><circle cx="' + fx + '" cy="' + fy + '" r="' + hr * .85 + '" fill="#fff" stroke="#D9741A" stroke-width="3" vector-effect="non-scaling-stroke"/></g>');
+      }
+    }
+  }
+  // selected room (step 2): outline and corner handles, drawn above the cameras and the recorder
+  if (o.edit && U.step === 2 && U.selRoom) {
+    const r = roomById(U.selRoom);
+    if (r) {
+      out.push('<rect x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="none" stroke="#D9741A" stroke-width="3" stroke-dasharray="8 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+      if (drawTool() === 'select') {
+        const hr = 7 * k * (coarse ? 1.3 : 1), hit = hr * (coarse ? 3 : 2.4);
+        for (const [hn, hx, hy] of [['nw', r.x, r.y], ['ne', r.x + r.w, r.y], ['sw', r.x, r.y + r.h], ['se', r.x + r.w, r.y + r.h]]) {
+          out.push('<g data-rh="' + hn + '" class="rh"><circle cx="' + hx * S + '" cy="' + hy * S + '" r="' + hit + '" fill="transparent"/><rect x="' + (hx * S - hr) + '" y="' + (hy * S - hr) + '" width="' + hr * 2 + '" height="' + hr * 2 + '" rx="' + hr * .3 + '" fill="#fff" stroke="#D9741A" stroke-width="2.5" vector-effect="non-scaling-stroke"/></g>');
+        }
+        if (drag && (drag.kind === 'rmove' || drag.kind === 'rsize')) {
+          out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + (r.y * S - 10 * k) + '" font-size="' + (12.5 * k).toFixed(1) + '" text-anchor="middle" fill="#9A4D00" font-weight="800" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3 * k).toFixed(1) + '">' + fmt(r.w, 1) + ' × ' + fmt(r.h, 1) + ' ' + t('u_m') + '</text>');
+        }
       }
     }
   }
@@ -471,7 +475,7 @@ svg.addEventListener('pointerdown', e => {
       drag = { kind: 'cam', id, ox: p.x - c.x, oy: p.y - c.y, moved: false, sx: e.clientX, sy: e.clientY, x0: c.x, y0: c.y };
       return;
     }
-    if (tgt.hasAttribute('data-nvr')) { drag = { kind: 'nvr' }; return; }
+    if (tgt.hasAttribute('data-nvr')) { drag = { kind: 'nvr', x0: P.nvr.x, y0: P.nvr.y }; return; }
   }
   const tool = drawTool();
   // step 2, select tool: drag a corner handle to resize the selected room, or drag the selected room to move it
@@ -558,7 +562,7 @@ function endPointer(e) {
   const d = drag; drag = null;
   if (U.fast) { U.fast = false; dirty = true; }
   if (d.kind === 'rmove' || d.kind === 'rsize') {
-    if (d.moved) { roomDragEnd(d); P.state.userEdited = true; changed(); selectRoom(d.id); }
+    if (d.moved) { roomDragEnd(d); const nv = nvrOut(); P.state.userEdited = true; changed(); selectRoom(d.id); if (nv) toast(nv); }
     scheduleRender(); return;
   }
   if (d.kind === 'draw') {
@@ -582,6 +586,7 @@ function endPointer(e) {
     const c = camById(d.id), r = c && roomAt(P.plan.rooms, c.x, c.y);
     if (r && isExcluded(r, C)) { c.x = d.x0; c.y = d.y0; dirty = true; toast(t('exclNoCam')); }
   }
+  if (d.kind === 'nvr' && nvrInPrivacy(P.plan, P.nvr, C)) { P.nvr = { x: d.x0, y: d.y0 }; dirty = true; toast(t('exclNoNvr')); }   // v4
   if (['cam', 'dir', 'fov', 'range', 'nvr'].includes(d.kind)) { P.state.userEdited = true; changed(); if (d.kind !== 'nvr') announceCoverage(); }
   if (d.kind === 'pan') save();
   scheduleRender();
@@ -921,10 +926,21 @@ $('chkExcl').addEventListener('change', function () {
   r.excl = this.checked;
   let n = 0;
   if (r.excl) { const before = P.cams.length; P.cams = P.cams.filter(c => roomAt(P.plan.rooms, c.x, c.y) !== r); n = before - P.cams.length; if (n) U.sel = null; }
+  const nv = r.excl ? nvrOut() : '';                      // v4: the recorder never stays inside a privacy zone
   P.state.userEdited = true; changed();
-  toast(r.excl ? (n ? t('exclOnCams', { r: roomLabel(r), n: camWord(n) }) : t('exclOn', { r: roomLabel(r) })) : t('exclOff', { r: roomLabel(r) }));
+  toast((r.excl ? (n ? t('exclOnCams', { r: roomLabel(r), n: camWord(n) }) : t('exclOn', { r: roomLabel(r) })) : t('exclOff', { r: roomLabel(r) })) + (nv ? ' ' + nv : ''));
   scheduleRender();
 });
+/* v4: the recorder (NVR) is never left inside a privacy zone. nvrOut() moves it to the default spot (equipment room,
+ * office or reception; never an excluded room) and returns the message to show, or '' when nothing moved. */
+function nvrOut() {
+  if (!nvrInPrivacy(P.plan, P.nvr, C)) return '';
+  const to = defaultNvr(P.plan.rooms, C);
+  if (nvrInPrivacy(P.plan, to, C)) return t('nvrInPrivacy');      // every room is excluded: warn only
+  P.nvr = to;
+  const r = roomAt(P.plan.rooms, to.x, to.y);
+  return t('nvrMovedOut', { r: r ? roomLabel(r) : '' });
+}
 function syncSize() { $('inW').value = P.plan.W; $('inH').value = P.plan.H; }
 $('btnSize').addEventListener('click', () => {
   const L = C.LIMITS.planSide;
@@ -1262,7 +1278,7 @@ function loadProject(p, msgKey) {
   P = p;
   U.sel = null; U.selRoom = null; U.view = null; dirty = true; saveNow(); resetHistory();
   syncInputs(); buildFacs(); updateStep1(); syncSector();
-  toast(t(msgKey || 'projectOpened'));
+  toast(t(msgKey || 'projectOpened') + (nvrInPrivacy(P.plan, P.nvr, C) ? ' ' + t('nvrInPrivacy') : ''));   // v4: warn, never change a loaded file
   go(P.plan.rooms.length ? 3 : 2);
 }
 $('inProject').addEventListener('change', function () {
@@ -1346,7 +1362,7 @@ function offerResume(saved) {
     $('resume').hidden = true; holdLocal = false; pendingResume = null;
     P = saved.project; Object.assign(U, saved.ui, { sel: null, selRoom: null, view: null });
     dirty = true; resetHistory(); syncInputs(); buildFacs(); updateStep1(); syncSector(); setTab(U.tab); refreshStep(); saveNow();
-    toast(t('restored'));
+    toast(t('restored') + (nvrInPrivacy(P.plan, P.nvr, C) ? ' ' + t('nvrInPrivacy') : ''));
   };
   $('btnFresh').onclick = () => { $('resume').hidden = true; pendingResume = null; startNew(); };
 }

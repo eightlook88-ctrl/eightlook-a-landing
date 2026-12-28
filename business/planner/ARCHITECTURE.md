@@ -53,7 +53,7 @@ The interface language is stored in localStorage under `elb_lang`. A `?lang=ar|e
 
 **Recorder and privacy zones** (`app.js`, v4): the recorder never stays in a privacy zone. Ticking "privacy zone" on the room that holds it, or a room resize that leaves it inside one, moves it to `defaultNvr` with a message; dropping it into one at step 3 is refused (like cameras); a loaded or pasted project with the recorder in a zone opens unchanged, with a warning.
 
-**Step 2 editing layer** (`app.js`, v4): at step 2 the cameras and the recorder are drawn dimmed (`data-quiet`, `pointer-events="none"`, no hit circles) and the selected room's outline and corner handles are drawn last, so a camera on a room corner never hides the handle. Step 3 and the static plans are unchanged.
+**Step 2 editing layer** (`app.js`, v4): at step 2 the cameras and the recorder are drawn dimmed (`data-quiet`, `pointer-events="none"`, no hit circles) and the selected room's outline and corner handles are drawn last, so a camera on a room corner never hides the handle. A handle's touch target never reaches past half the room's shorter side, so on a narrow room (a 1.5 m corridor on a phone) neighbouring corners do not steal each other's taps. Step 3 and the static plans are unchanged.
 
 **Weak coverage** (`app.js`): below `WEAK.minCoverage` or with an entrance unseen, step 3 shows the card (needs N more → X%, «Add suggested cameras», «Improve positions»), red markers on unseen doors, and the coverage bar says «incomplete». Steps 4–6, the report and the WhatsApp coverage line say so too (message contract unchanged: the suffix only goes on the coverage line).
 

@@ -368,7 +368,9 @@ function planMarkup(o) {
     if (r) {
       out.push('<rect x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="none" stroke="#D9741A" stroke-width="3" stroke-dasharray="8 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
       if (drawTool() === 'select') {
-        const hr = 7 * k * (coarse ? 1.3 : 1), hit = hr * (coarse ? 3 : 2.4);
+        // v4: the touch target never reaches past half the room's shorter side, so on a narrow room (a 1.5 m
+        // corridor on a phone) one corner's target no longer covers the next corner's handle
+        const hr = 7 * k * (coarse ? 1.3 : 1), hit = Math.max(hr * 1.2, Math.min(hr * (coarse ? 3 : 2.4), Math.min(r.w, r.h) * S * 0.5));
         for (const [hn, hx, hy] of [['nw', r.x, r.y], ['ne', r.x + r.w, r.y], ['sw', r.x, r.y + r.h], ['se', r.x + r.w, r.y + r.h]]) {
           out.push('<g data-rh="' + hn + '" class="rh"><circle cx="' + hx * S + '" cy="' + hy * S + '" r="' + hit + '" fill="transparent"/><rect x="' + (hx * S - hr) + '" y="' + (hy * S - hr) + '" width="' + hr * 2 + '" height="' + hr * 2 + '" rx="' + hr * .3 + '" fill="#fff" stroke="#D9741A" stroke-width="2.5" vector-effect="non-scaling-stroke"/></g>');
         }

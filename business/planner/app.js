@@ -647,7 +647,11 @@ function updateCovHint() {
   h.hidden = !(P.cams.length && pct < 60);
 }
 function announceCoverage() { announce(t('coverage') + ' ' + Math.round(cov().cov * 100) + '%'); }
-function selectCam(id) { U.sel = id; updateSheet(); scheduleRender(); }
+function selectCam(id) {
+  U.sel = id;
+  document.body.classList.toggle('has-sel', !!id && U.step === 3);   // open the camera panel now, not on the next frame
+  updateSheet(); scheduleRender();
+}
 function selectRoom(id) {
   U.selRoom = id;
   const r = id && roomById(id);

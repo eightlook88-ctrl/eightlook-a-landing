@@ -124,6 +124,7 @@
               <div class="covnum"><b id="covPct">0%</b> <span data-i18n="coverage"></span></div>
               <div class="meter" aria-hidden="true"><i id="covMeter"></i></div>
               <div class="camnum"><b id="camCnt">0</b> <span data-i18n="camCount"></span></div>
+              <span class="covflag" id="covFlag" hidden></span>
             </div>
             <div class="hist" role="group" data-i18n-aria="histAria">
               <button type="button" id="btnUndo" data-i18n-aria="undo" data-i18n-title="undoKey" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
@@ -158,6 +159,7 @@
               </fieldset>
               <p class="help small" id="toolHelp"></p>
               <label class="lbl"><span data-i18n="roomName"></span><input id="inRoomName" type="text" maxlength="30" disabled></label>
+              <label class="chk"><input type="checkbox" id="chkExcl" disabled><span data-i18n="exclChk"></span></label>
               <div class="row">
                 <button class="btn ghost sm" type="button" id="btnDelRoom" data-i18n="delRoom" disabled></button>
                 <button class="btn ghost sm" type="button" id="btnClearRooms" data-i18n="clearRooms"></button>
@@ -187,6 +189,16 @@
 
           <!-- لوحة الخطوة 3 -->
           <div class="panel" data-p="3">
+            <!-- v3: weak-coverage card (step 3 only; in the tools column so the plan never jumps) -->
+            <div class="weak" id="weakCard" role="status" aria-live="polite" hidden>
+              <p class="weak-t" id="weakTitle"></p>
+              <p id="weakText"></p>
+              <p id="weakDoorTxt"></p>
+              <div class="row">
+                <button class="btn pri sm" type="button" id="btnAddSug"></button>
+                <button class="btn ghost sm" type="button" id="btnImprove"></button>
+              </div>
+            </div>
             <p class="help small hide-m" data-i18n="paletteHelp"></p>
             <div class="palette" id="palette" role="group" data-i18n-aria="paletteAria"></div>
             <p class="pending" id="pending" role="status" aria-live="polite"></p>
@@ -238,6 +250,7 @@
     <section class="step" data-s="4" aria-labelledby="h4s">
       <h2 id="h4s" data-i18n="s4Title"></h2>
       <p class="help" data-i18n="s4Help"></p>
+      <div class="weak" id="s4Weak" role="status" hidden><p class="weak-t" id="s4WeakT"></p><button class="btn ghost sm" type="button" data-back3 data-i18n="weakBack"></button></div>
       <div class="scene-wrap" id="sceneWrap">
         <div class="scene" id="scene" role="img" data-i18n-aria="sceneAria"></div>
         <p class="scene-msg" id="sceneMsg" role="status"></p>
@@ -248,11 +261,13 @@
         </div>
         <div class="scene-cov" id="sceneCov" aria-hidden="true"></div>
       </div>
+      <p class="legend3d" id="excl3d" hidden></p>
     </section>
 
     <!-- 5: النتائج -->
     <section class="step" data-s="5" aria-labelledby="h5s">
       <h2 id="h5s" data-i18n="s5Title"></h2>
+      <div class="weak" id="s5Weak" role="status" hidden><p class="weak-t" id="s5WeakT"></p><button class="btn ghost sm" type="button" data-back3 data-i18n="weakBack"></button></div>
       <div class="kpis" id="kpis"></div>
       <div class="grid2 res">
         <div class="card">
@@ -290,6 +305,7 @@
     <section class="step" data-s="6" aria-labelledby="h6s">
       <h2 id="h6s" data-i18n="s6Title"></h2>
       <p class="help" data-i18n="s6Help"></p>
+      <div class="weak" id="s6Weak" role="status" hidden><p class="weak-t" id="s6WeakT"></p><button class="btn ghost sm" type="button" data-back3 data-i18n="weakBack"></button></div>
       <div class="grid2 send">
         <div class="card">
           <h3 data-i18n="sumTitle"></h3>

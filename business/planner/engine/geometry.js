@@ -70,6 +70,15 @@ export function roomAt(rooms, x, y) {
 
 export function roomsArea(rooms) { return rooms.reduce((s, r) => s + r.w * r.h, 0); }
 
+/** Is the room an excluded (privacy) zone? `room.excl` (set by the customer or the sample layout) wins;
+ *  rooms without the flag (older callers) fall back to the 'private' role in C.ROOM_ROLE (exam rooms). */
+export function isExcluded(r, C) {
+  if (typeof r.excl === 'boolean') return r.excl;
+  return !!(C && C.ROOM_ROLE && C.ROOM_ROLE[r.key] === 'private');
+}
+/** Floor area that counts for cameras and coverage: all rooms minus excluded ones (m2). */
+export function planArea(rooms, C) { return rooms.reduce((s, r) => s + (isExcluded(r, C) ? 0 : r.w * r.h), 0); }
+
 /** Nearest room edge to (x, y) within maxD: { o, x, y, lo, hi } with (x, y) projected on the edge. */
 export function nearestEdge(rooms, x, y, maxD) {
   let best = null, bd = maxD;

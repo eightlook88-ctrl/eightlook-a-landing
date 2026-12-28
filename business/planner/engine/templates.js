@@ -2,7 +2,8 @@
  * Each room: [x, y, w, h, roomKey] as fractions of the plan width/depth.
  * Doors are generated: every non-hub room gets a door to each adjacent hub room
  * (or to its largest neighbour when no hub touches it); hubs connect to each other.
- * Openings between a hall and a loading area / work bay are wide (C.WIDE_OPENING_W_M). */
+ * Openings between a hall and a loading area / work bay are wide (C.WIDE_OPENING_W_M).
+ * Facility entrances (v3) are added on outside walls from ENTRANCES. Exam rooms start as excluded (excl: true). */
 import { sharedEdges, snapTo, clamp } from './geometry.js';
 
 export const FACILITIES = ['warehouse', 'factory', 'office', 'showroom', 'restaurant', 'clinic', 'workshop', 'other'];
@@ -18,6 +19,19 @@ export const LAYOUTS = {
     [.54, 0, .46, .25, 'r_clinic'], [.54, .25, .46, .25, 'r_clinic'], [.54, .5, .46, .25, 'r_clinic'], [.54, .75, .46, .25, 'r_clinic']],
   workshop: [[0, 0, .74, 1, 'r_bay'], [.74, 0, .26, .5, 'r_store'], [.74, .5, .26, .3, 'r_office'], [.74, .8, .26, .2, 'r_server']],
   other: [[0, 0, .7, 1, 'r_hall'], [.7, 0, .3, .4, 'r_office'], [.7, .4, .3, .35, 'r_store'], [.7, .75, .3, .25, 'r_server']]
+};
+
+/** Facility entrances in the sample layouts (v3): [roomKey, side, width m]. The door sits in the middle of that
+ *  room's outside wall: side n = top (y = 0), s = bottom, w = left (x = 0), e = right. Room geometry is unchanged. */
+export const ENTRANCES = {
+  warehouse: [['r_loading', 's', 3], ['r_office', 's', 1]],
+  factory: [['r_entrance', 's', 1.5], ['r_prod', 'w', 3]],
+  office: [['r_reception', 'n', 1.5], ['r_corridor', 'e', 1]],
+  showroom: [['r_showfloor', 'n', 2], ['r_store', 's', 1]],
+  restaurant: [['r_dining', 'w', 1.5], ['r_kitchen', 'e', 1]],
+  clinic: [['r_reception', 'n', 1.5]],
+  workshop: [['r_bay', 'n', 3], ['r_office', 'e', 1]],
+  other: [['r_hall', 'n', 1.5]]
 };
 
 /** Rooms that act as circulation hubs (doors are drawn to them). */
@@ -75,10 +89,29 @@ export function makeTemplate(fac, area, C, nextId) {
     const x = s(r[0] * W), y = s(r[1] * H), x2 = s((r[0] + r[2]) * W), y2 = s((r[1] + r[3]) * H);
     const key = r[4];
     cnt[key] = (cnt[key] || 0) + 1;
-    return { id: nextId('r'), x, y, w: Math.max(C.MIN_ROOM_SIDE_M, x2 - x), h: Math.max(C.MIN_ROOM_SIDE_M, y2 - y), key, n: seen[key] > 1 ? cnt[key] : 0, label: null };
+    return { id: nextId('r'), x, y, w: Math.max(C.MIN_ROOM_SIDE_M, x2 - x), h: Math.max(C.MIN_ROOM_SIDE_M, y2 - y), key, n: seen[key] > 1 ? cnt[key] : 0, label: null,
+      excl: !!(C.ROOM_ROLE && C.ROOM_ROLE[key] === 'private') };
   });
-  const openings = autoDoors(rooms, C, nextId);
+  const openings = autoDoors(rooms, C, nextId).concat(entranceDoors(fac, rooms, W, H, C, nextId));
   return { W, H, rooms, openings, nvr: defaultNvr(rooms) };
+}
+
+/** Entrance openings on the outside walls of a sample layout (see ENTRANCES). */
+export function entranceDoors(fac, rooms, W, H, C, nextId) {
+  const out = [];
+  for (const [key, side, width] of ENTRANCES[fac] || ENTRANCES.other) {
+    const r = rooms.find(x => x.key === key);
+    if (!r) continue;
+    const hz = side === 'n' || side === 's';
+    const line = side === 'n' ? r.y : side === 's' ? r.y + r.h : side === 'w' ? r.x : r.x + r.w;
+    if (line > 1e-6 && Math.abs(line - (hz ? H : W)) > 1e-6) continue;      // not an outside wall
+    const lo = hz ? r.x : r.y, hi = hz ? r.x + r.w : r.y + r.h;
+    const len = Math.min(width, hi - lo - C.SNAP_M);
+    if (len < C.DOOR_MIN_W_M) continue;
+    const mid = clamp(snapTo((lo + hi) / 2, C.SNAP_M), lo + len / 2, hi - len / 2);
+    out.push({ id: nextId('d'), o: hz ? 'h' : 'v', x: hz ? mid : line, y: hz ? line : mid, len });
+  }
+  return out;
 }
 
 /** Recorder default: in the equipment room, else the last room. */
@@ -87,7 +120,7 @@ export function defaultNvr(rooms) {
   return srv ? { x: srv.x + srv.w / 2, y: srv.y + srv.h * 0.78 } : { x: 1, y: 1 };
 }
 
-/** First suggestion: cameras for the area and facility type (all floors). */
+/** First suggestion: cameras for the area and facility type (all floors). `area` = floor area without excluded rooms. */
 export function suggestCount(fac, area, floors, C) {
   const d = C.CAMERA_DENSITY_M2[fac] || C.CAMERA_DENSITY_M2.other;
   return Math.max(C.MIN_CAMERAS_PER_FLOOR, Math.ceil(area / d)) * (floors || 1);

@@ -3,12 +3,12 @@
  * WhatsApp/call buttons, whose tracking is handled by the business-page script copied into index.html. */
 import { C } from './constants.js';
 import { I18N } from './i18n.js';
-import { clamp, snapTo, normDeg, angDiff, rad, roomAt, roomsArea, nearestEdge, openingAt, walls as wallsOf } from './engine/geometry.js';
+import { clamp, snapTo, normDeg, angDiff, rad, roomAt, roomsArea, nearestEdge, openingAt, walls as wallsOf, isExcluded, planArea } from './engine/geometry.js';
 import { computeCoverage } from './engine/coverage.js';
 import { calcBom, countByType } from './engine/bom.js';
 import { doriDist, lensMm } from './engine/optics.js';
 import { makeTemplate, suggestCount, FACILITIES, defaultNvr } from './engine/templates.js';
-import { autoPlace } from './engine/autoplace.js';
+import { autoPlace, coverageAdvice, buildModel } from './engine/autoplace.js';
 import { newProject, parseProject, serializeProject, wrapState, unwrapState, STATE_KEY } from './engine/project.js';
 import { buildMessage, SECTOR_AR } from './engine/message.js';
 
@@ -193,6 +193,38 @@ function cov() {
   return R;
 }
 function bom() { return calcBom({ ...P.site, cams: P.cams, nvr: P.nvr }, C); }
+// v3: incomplete coverage. weakNow() is cheap (coverage + entrances, see C.WEAK); advice() runs the optimiser and
+// is cached by plan + cameras (the model by plan geometry). It is never computed during a drag.
+function weakNow() {
+  if (!P.plan.rooms.some(r => !isExcluded(r, C))) return false;
+  const rc = cov();
+  return rc.cov < C.WEAK.minCoverage || rc.doors.entrancesCovered < rc.doors.entrances;
+}
+let ADV = null, advKey = '', mdl = null, mdlKey = '', advTimer = 0;
+const geoKey = () => JSON.stringify([P.site.fac, P.plan.W, P.plan.H, P.plan.rooms, P.plan.openings]);
+const advKeyNow = () => geoKey() + JSON.stringify(P.cams);
+function advice() {
+  const key = advKeyNow();
+  if (ADV && key === advKey) return ADV;
+  const geo = geoKey();
+  if (geo !== mdlKey) { mdl = buildModel(P.plan, P.site.fac, C, true); mdlKey = geo; }
+  let k = 0;
+  ADV = coverageAdvice(P.plan, P.cams, P.site.fac, C, p => p + '_' + (k++), mdl);   // ids are replaced when applied
+  advKey = key;
+  return ADV;
+}
+const pctOf = v => Math.round(v * 100) + '%';
+function camXWord(n) { return t(n === 1 ? 'camXOne' : n === 2 ? 'camXTwo' : n <= 10 ? 'camXFew' : 'camXMany', { n }); }
+/** One-line incomplete-coverage note for steps 4-6 and the report ('' when coverage is fine). */
+function weakNoteText() {
+  if (!weakNow()) return '';
+  const rc = cov(), u = rc.doors.entrances - rc.doors.entrancesCovered;
+  return t('weakNote', { c: pctOf(rc.cov), e: u ? t('weakNoteEnt', { n: u }) : '' });
+}
+function paintWeakNotes() {
+  const txt = weakNoteText();
+  for (const id of ['s4Weak', 's5Weak', 's6Weak']) { $(id).hidden = !txt; $(id + 'T').textContent = txt; }
+}
 const camById = id => P.cams.find(c => c.id === id) || null;
 const roomById = id => P.plan.rooms.find(r => r.id === id) || null;
 const roomLabel = r => r.label || (t(r.key) + (r.n ? ' ' + r.n : ''));
@@ -223,6 +255,7 @@ function planMarkup(o) {
   out.push('<defs>' +
     '<pattern id="' + p + 'g1" width="' + S + '" height="' + S + '" patternUnits="userSpaceOnUse"><path d="M' + S + ' 0H0V' + S + '" fill="none" stroke="#e9e9e9" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
     '<pattern id="' + p + 'g5" width="' + (S * 5) + '" height="' + (S * 5) + '" patternUnits="userSpaceOnUse"><rect width="' + (S * 5) + '" height="' + (S * 5) + '" fill="url(#' + p + 'g1)"/><path d="M' + (S * 5) + ' 0H0V' + (S * 5) + '" fill="none" stroke="#d4d4d4" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
+    '<pattern id="' + p + 'x" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#E4E0DA"/><path d="M0 0V10" stroke="#A39C93" stroke-opacity=".7" stroke-width="3"/></pattern>' +
     '<pattern id="' + p + 'h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#C8261B" fill-opacity=".10"/><path d="M0 0V8" stroke="#C8261B" stroke-opacity=".55" stroke-width="3"/></pattern>' +
     '</defs>');
   const bg = P.plan.bg && P.plan.bg.show ? P.plan.bg : null;
@@ -232,8 +265,8 @@ function planMarkup(o) {
   // room floors
   for (const r of P.plan.rooms) {
     const selR = o.edit && U.step === 2 && U.selRoom === r.id;
-    const priv = C.ROOM_ROLE[r.key] === 'private';
-    out.push('<rect data-room="' + r.id + '" x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="' + (selR ? '#FFF3E8' : priv ? '#EFEDEA' : '#fff') + '" fill-opacity="' + (bg ? .35 : .94) + '"' + (o.edit && U.step === 2 && selR ? ' class="room-sel"' : '') + '/>');
+    const priv = isExcluded(r, C);
+    out.push('<rect data-room="' + r.id + '" x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="' + (selR ? '#FFF3E8' : priv ? 'url(#' + p + 'x)' : '#fff') + '" fill-opacity="' + (bg ? .35 : priv ? 1 : .94) + '"' + (priv ? ' data-excl="1"' : '') + (o.edit && U.step === 2 && selR ? ' class="room-sel"' : '') + '/>');
   }
   // blind spots
   if (o.blind && P.cams.length) for (const b of rc.blind) out.push('<rect x="' + b[0] * S + '" y="' + b[1] * S + '" width="' + b[2] * S + '" height="' + b[3] * S + '" fill="url(#' + p + 'h)" pointer-events="none"/>');
@@ -272,11 +305,24 @@ function planMarkup(o) {
       }
     }
   }
-  // room labels (one label, in the current language only)
+  // v3: doors and entrances no camera sees (step 3 and the static plans), a red ring with an exclamation mark
+  if ((o.edit ? U.step === 3 : true) && rc.doors) {
+    const rr = 9 * k;
+    for (const d of rc.doors.list) {
+      if (d.covered) continue;
+      const cx = d.x * S, cy = d.y * S, big = d.kind === 'entrance' ? 1.25 : 1;
+      out.push('<g data-door-bad="' + d.kind + '" pointer-events="none"><circle cx="' + cx + '" cy="' + cy + '" r="' + rr * big + '" fill="#C8261B" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+        '<path d="M' + cx + ' ' + (cy - rr * .55 * big) + 'V' + (cy + rr * .12 * big) + 'M' + cx + ' ' + (cy + rr * .45 * big) + 'v.1" stroke="#fff" stroke-width="' + (2.6 * k).toFixed(2) + '" stroke-linecap="round"/></g>');
+    }
+  }
+  // room labels (one label, in the current language only); excluded rooms add a second line
   for (const r of P.plan.rooms) {
-    const fs = 12.5 * k, txt = roomLabel(r);
+    const fs = 12.5 * k, txt = roomLabel(r), priv = isExcluded(r, C), sub = priv ? t('exclLabel') : '';
     if (r.w * S < fs * Math.min(8, txt.length * 0.55 + 1) || r.h * S < fs * 1.8) continue;
-    out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + (r.y + r.h / 2) * S + '" font-size="' + fs.toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#4a4a4a" font-weight="700" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3.5 * k).toFixed(1) + '" direction="' + I18N[U.lang].dir + '">' + esc(txt) + '</text>');
+    const two = priv && r.h * S >= fs * 3.6 && r.w * S >= fs * 0.6 * Math.min(14, sub.length * 0.5 + 1);
+    const y0 = (r.y + r.h / 2) * S - (two ? fs * 0.6 : 0);
+    out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + y0 + '" font-size="' + fs.toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#4a4a4a" font-weight="700" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3.5 * k).toFixed(1) + '" direction="' + I18N[U.lang].dir + '">' + esc(txt) + '</text>');
+    if (two) out.push('<text data-excl-label="1" x="' + (r.x + r.w / 2) * S + '" y="' + (y0 + fs * 1.3) + '" font-size="' + (fs * 0.82).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#5c4a3a" font-weight="800" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3.2 * k).toFixed(1) + '" direction="' + I18N[U.lang].dir + '">' + esc(sub) + '</text>');
   }
   // DORI rings for the selected camera
   if (o.edit && U.sel) {
@@ -377,6 +423,11 @@ function renderWork() {
   $('roomStat').textContent = t('roomsCount', { n: P.plan.rooms.length, d: P.plan.openings.length, a: fmt(roomsArea(P.plan.rooms)) });
   updateSheetValues();
   if (U.step === 3 && !U.fast) updateCovHint();
+  if (U.step === 3) {
+    const weak = weakNow(), f = $('covFlag');
+    f.hidden = !(P.cams.length || weak); f.textContent = t(weak ? 'weakBadge' : 'okBadge'); f.classList.toggle('ok', !weak);
+    document.querySelector('.covbar').classList.toggle('is-weak', weak);
+  }
   document.body.classList.toggle('has-sel', !!U.sel && U.step === 3);
 }
 
@@ -417,7 +468,7 @@ svg.addEventListener('pointerdown', e => {
     if (tgt.hasAttribute('data-cam')) {
       const id = tgt.getAttribute('data-cam'), c = camById(id);
       selectCam(id);
-      drag = { kind: 'cam', id, ox: p.x - c.x, oy: p.y - c.y, moved: false, sx: e.clientX, sy: e.clientY };
+      drag = { kind: 'cam', id, ox: p.x - c.x, oy: p.y - c.y, moved: false, sx: e.clientX, sy: e.clientY, x0: c.x, y0: c.y };
       return;
     }
     if (tgt.hasAttribute('data-nvr')) { drag = { kind: 'nvr' }; return; }
@@ -514,7 +565,7 @@ function endPointer(e) {
     const w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
     if (w >= C.MIN_ROOM_SIDE_M && h >= C.MIN_ROOM_SIDE_M) {
       const n = P.plan.rooms.filter(r => r.key === 'r_room').length + 1;
-      const room = { id: nextId('r'), x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1), w, h, key: 'r_room', n, label: null };
+      const room = { id: nextId('r'), x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1), w, h, key: 'r_room', n, label: null, excl: false };
       P.plan.rooms.push(room); P.state.userEdited = true; selectRoom(room.id); changed();
     } else {
       const hit = roomAt(P.plan.rooms, d.x0, d.y0); selectRoom(hit ? hit.id : null);
@@ -527,6 +578,10 @@ function endPointer(e) {
     if (U.step === 3) selectCam(null);
   }
   if (d.kind === 'cam' && !d.moved) { scheduleRender(); return; }
+  if (d.kind === 'cam') {                                  // a camera cannot be dropped in an excluded room
+    const c = camById(d.id), r = c && roomAt(P.plan.rooms, c.x, c.y);
+    if (r && isExcluded(r, C)) { c.x = d.x0; c.y = d.y0; dirty = true; toast(t('exclNoCam')); }
+  }
   if (['cam', 'dir', 'fov', 'range', 'nvr'].includes(d.kind)) { P.state.userEdited = true; changed(); if (d.kind !== 'nvr') announceCoverage(); }
   if (d.kind === 'pan') save();
   scheduleRender();
@@ -622,6 +677,7 @@ function addCam(type, x, y) {
   const ty = C.CAMERA_TYPES[type];
   x = clamp(x, 0, P.plan.W); y = clamp(y, 0, P.plan.H);
   const r = roomAt(P.plan.rooms, x, y);
+  if (r && isExcluded(r, C)) { toast(t('exclNoCam')); return null; }
   const dir = r ? Math.round(normDeg(Math.atan2(r.y + r.h / 2 - y, r.x + r.w / 2 - x) * 180 / Math.PI)) : 0;
   const c = { id: nextId('c'), type, x, y, dir, fov: ty.fov, range: ty.range, res: ty.res };
   const q = snapCam(x, y); c.x = q.x; c.y = q.y;
@@ -643,9 +699,42 @@ function popCam(id) {
 function sweepCones() { if (!mqReduce.matches) U.sweep = Date.now() + 1500; }
 function updateCovHint() {
   const h = $('covHint'); if (!h) return;
-  const pct = Math.round(cov().cov * 100);
-  h.hidden = !(P.cams.length && pct < 60);
+  const weak = weakNow();
+  h.hidden = weak || !P.cams.length;
+  const card = $('weakCard');
+  if (!weak) { card.hidden = true; clearTimeout(advTimer); return; }
+  card.hidden = false;
+  $('weakTitle').textContent = t('weakTitle', { c: pctOf(cov().cov) });
+  if (ADV && advKey === advKeyNow()) return paintWeak(ADV);
+  // the advice runs the optimiser: wait until the customer pauses, and keep the buttons off meanwhile
+  $('btnAddSug').hidden = true; $('btnImprove').hidden = true; $('weakText').textContent = ''; $('weakDoorTxt').textContent = '';
+  clearTimeout(advTimer);
+  advTimer = setTimeout(() => { if (U.step === 3 && !U.fast && weakNow()) paintWeak(advice()); }, 250);
 }
+function paintWeak(A) {
+  const rc = cov(), n = A.add ? A.add.n : 0;
+  $('weakTitle').textContent = t('weakTitle', { c: pctOf(rc.cov) });
+  $('weakText').textContent = !n ? t('weakNone') : A.add.reached ? t('weakNeed', { n: camXWord(n), c: pctOf(A.add.cov) }) : t('weakNeedMax', { n: camXWord(n), c: pctOf(A.add.cov) });
+  const u = rc.doors.entrances - rc.doors.entrancesCovered, dd = rc.doors.doors - rc.doors.doorsCovered;
+  $('weakDoorTxt').textContent = [u ? t('weakEnt', { n: u }) : '', dd ? t('weakDoors', { n: dd }) : ''].filter(Boolean).join(' ');
+  $('btnAddSug').hidden = !n; $('btnAddSug').textContent = t('weakAdd', { n });
+  const imp = A.improve && A.improve.worth;
+  $('btnImprove').hidden = !imp; if (imp) $('btnImprove').textContent = t('weakImprove', { c: pctOf(A.improve.cov) });
+}
+$('btnAddSug').addEventListener('click', () => {
+  const A = advice(); if (!A.add || !A.add.n) return;
+  const add = A.add.cams.map(c => ({ ...c, id: nextId('c') }));
+  P.cams.push(...add); P.state.userEdited = true; U.sel = null; changed(); sweepCones();
+  toast(t('weakAdded', { n: camWord(add.length), c: pctOf(cov().cov) }));
+  updateSheet(); scheduleRender();
+});
+$('btnImprove').addEventListener('click', () => {
+  const A = advice(); if (!A.improve || !A.improve.worth) return;
+  P.cams = A.improve.cams.map(c => ({ ...c })); P.state.userEdited = true; U.sel = null; changed(); sweepCones();
+  toast(t('weakImproved', { c: pctOf(cov().cov) }));
+  updateSheet(); scheduleRender();
+});
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-back3]')) go(3); });
 function announceCoverage() { announce(t('coverage') + ' ' + Math.round(cov().cov * 100) + '%'); }
 function selectCam(id) {
   U.sel = id;
@@ -656,6 +745,7 @@ function selectRoom(id) {
   U.selRoom = id;
   const r = id && roomById(id);
   $('inRoomName').disabled = !r; $('btnDelRoom').disabled = !r;
+  $('chkExcl').disabled = !r; $('chkExcl').checked = !!(r && isExcluded(r, C));
   if (document.activeElement !== $('inRoomName')) $('inRoomName').value = r ? roomLabel(r) : '';
   $('roomHint').hidden = !r;
   scheduleRender();
@@ -703,7 +793,7 @@ $('palette').addEventListener('click', e => {
   const b = e.target.closest('.pal'); if (!b || suppressClick) return;
   const type = b.getAttribute('data-type');
   if (e.detail === 0) {                                    // keyboard
-    const r = P.plan.rooms.slice().sort((a, c) => c.w * c.h - a.w * a.h)[0];
+    const r = P.plan.rooms.filter(x => !isExcluded(x, C)).sort((a, c) => c.w * c.h - a.w * a.h)[0];
     const nth = P.cams.length % 4;
     addCam(type, r ? r.x + r.w * (0.3 + 0.4 * (nth % 2)) : P.plan.W / 2, r ? r.y + r.h * (0.3 + 0.4 * (nth > 1 ? 1 : 0)) : P.plan.H / 2);
     return;
@@ -825,6 +915,16 @@ $('btnClearRooms').addEventListener('click', () => {
   P.plan.rooms = []; P.plan.openings = []; P.cams = []; U.sel = null; P.state.userEdited = true; P.state.autoDone = false; changed(); selectRoom(null);
 });
 $('inRoomName').addEventListener('input', function () { const r = roomById(U.selRoom); if (r) { r.label = this.value.trim().slice(0, 30) || null; P.state.userEdited = true; changed(); scheduleRender(); } });
+// v3: any room can be marked as an excluded privacy zone; cameras inside it are removed (undo brings them back)
+$('chkExcl').addEventListener('change', function () {
+  const r = roomById(U.selRoom); if (!r) return;
+  r.excl = this.checked;
+  let n = 0;
+  if (r.excl) { const before = P.cams.length; P.cams = P.cams.filter(c => roomAt(P.plan.rooms, c.x, c.y) !== r); n = before - P.cams.length; if (n) U.sel = null; }
+  P.state.userEdited = true; changed();
+  toast(r.excl ? (n ? t('exclOnCams', { r: roomLabel(r), n: camWord(n) }) : t('exclOn', { r: roomLabel(r) })) : t('exclOff', { r: roomLabel(r) }));
+  scheduleRender();
+});
 function syncSize() { $('inW').value = P.plan.W; $('inH').value = P.plan.H; }
 $('btnSize').addEventListener('click', () => {
   const L = C.LIMITS.planSide;
@@ -923,13 +1023,13 @@ function updateStep1() {
   let i = 0;
   const tp = makeTemplate(P.site.fac, P.site.area, C, p => p + (i++));
   const perFloor = autoPlace(tp, P.site.fac, C, p => p + (i++)).length;
-  const n = Math.min(perFloor, suggestCount(P.site.fac, roomsArea(tp.rooms), 1, C)) * P.site.floors;
+  const n = Math.min(perFloor, suggestCount(P.site.fac, planArea(tp.rooms, C), 1, C)) * P.site.floors;
   $('sugText').innerHTML = esc(t('suggestText', { n: '\u0000' })).replace('\u0000', '<em>' + esc(camWord(n)) + '</em>');
   $('sugNote').textContent = t('suggestNote', { d: C.CAMERA_DENSITY_M2[P.site.fac] });
   const { W, H } = tp;
   const walls = wallsOf(tp.rooms, tp.openings);
   $('sugPlan').innerHTML = '<svg viewBox="-1 -1.4 ' + (W + 2) + ' ' + (H + 3.2) + '" preserveAspectRatio="xMidYMid meet">' +
-    tp.rooms.map(r => '<rect x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '" fill="#fff"/>').join('') +
+    tp.rooms.map(r => '<rect x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '" fill="' + (isExcluded(r, C) ? '#E4E0DA' : '#fff') + '"/>').join('') +
     '<path d="' + walls.map(w => 'M' + w[0] + ' ' + w[1] + 'L' + w[2] + ' ' + w[3]).join('') + '" stroke="#111" stroke-width="1.6" vector-effect="non-scaling-stroke"/>' +
     '<text x="' + W / 2 + '" y="' + (H + 1.3) + '" font-size="' + Math.max(0.9, W / 26) + '" text-anchor="middle" fill="#5A5A5A" stroke="none">' + fmt(W, 1) + ' × ' + fmt(H, 1) + ' ' + esc(t('u_m')) + '</text></svg>';
 }
@@ -942,13 +1042,16 @@ function hasWebGL() {
 function sceneData() {
   const rc = cov();
   return {
-    W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms.map(r => ({ ...r, priv: C.ROOM_ROLE[r.key] === 'private' })), walls: rc.walls, openings: P.plan.openings,
+    W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms.map(r => ({ ...r, priv: isExcluded(r, C) })), privLabel: t('exclLabel'), walls: rc.walls, openings: P.plan.openings,
     cams: P.cams.map((c, i) => ({ ...c, n: i + 1, vis: rc.vis[c.id] })), blind: rc.blind, nvr: P.nvr,
     wallH: C.WALL_H_M, camH: C.CAMERA_MOUNT_H_M, lang: U.lang, dir: I18N[U.lang].dir, motion: !mqReduce.matches
   };
 }
 function open3D() {
-  $('sceneCov').innerHTML = '<b>' + Math.round(cov().cov * 100) + '%</b> ' + esc(t('coverage')) + ' · ' + esc(camWord(P.cams.length));
+  $('sceneCov').innerHTML = '<b>' + Math.round(cov().cov * 100) + '%</b> ' + esc(t('coverage')) + ' · ' + esc(camWord(P.cams.length)) + (weakNow() ? ' · <b class="bad">' + esc(t('weakBadge')) + '</b>' : '');
+  const nx = P.plan.rooms.filter(r => isExcluded(r, C)).length;
+  $('excl3d').hidden = !nx; $('excl3d').innerHTML = '<i aria-hidden="true"></i>' + esc(t('exclLegend'));
+  paintWeakNotes();
   if (v3) { v3.update(sceneData()); v3.resume(); return; }
   if (v3loading) return;
   $('sceneMsg').textContent = t('loading3d');
@@ -1009,8 +1112,10 @@ function calcTableHtml(b) {
 }
 function renderResults() {
   const rc = cov(), b = bom();
-  $('kpis').innerHTML = [[b.total, t('kCams'), 'kc'], [Math.round(rc.cov * 100) + '%', t('kCov'), 'kv'], [fmt(b.storage.tbH, 1), t('kTB'), 'kt'], [P.site.days, t('kDays'), 'kd']]
-    .map(k => '<div class="kpi" id="' + k[2] + '"><b>' + esc(k[0]) + '</b><span>' + esc(k[1]) + '</span></div>').join('');
+  const weak = weakNow();
+  $('kpis').innerHTML = [[b.total, t('kCams'), 'kc'], [Math.round(rc.cov * 100) + '%', t('kCov') + (weak ? ' · ' + t('weakBadge') : ''), 'kv'], [fmt(b.storage.tbH, 1), t('kTB'), 'kt'], [P.site.days, t('kDays'), 'kd']]
+    .map(k => '<div class="kpi' + (k[2] === 'kv' && weak ? ' bad' : '') + '" id="' + k[2] + '"><b>' + esc(k[0]) + '</b><span>' + esc(k[1]) + '</span></div>').join('');
+  paintWeakNotes();
   $('eqTable').innerHTML = eqTableHtml(b);
   const notes = [];
   if (P.site.floors > 1) notes.push(t('floorsNote', { n: P.site.floors }));
@@ -1023,7 +1128,7 @@ function renderResults() {
     C.CAMERA_TYPE_ORDER.map(k => '<tr><td colspan="2">' + esc(t('cam_' + k)) + '</td><td>' + C.CAMERA_TYPES[k].poeW + ' ' + esc(t('u_w')) + '</td></tr>').join('') + '</tbody>';
   const M = C.MOTION_FACTOR;
   $('constNotes').innerHTML = [t('h264Note', { x: C.H264_FACTOR }), t('motionNote', { l: M.low, m: M.med, h: M.high }),
-    t('cableNote', { v: C.CABLE_VERTICAL_M, w: Math.round((C.CABLE_WASTE - 1) * 100) }), t('covNote'), t('constVersion', { v: C.CONSTANTS_VERSION })].map(esc).join('<br>');
+    t('cableNote', { v: C.CABLE_VERTICAL_M, w: Math.round((C.CABLE_WASTE - 1) * 100) }), t('covNote', { m: Math.round(C.WEAK.minCoverage * 100) }), t('constVersion', { v: C.CONSTANTS_VERSION })].map(esc).join('<br>');
   return b;
 }
 
@@ -1047,7 +1152,7 @@ function waText() {
   const rc = cov(), b = bom();
   return buildMessage({
     lang: U.lang, fac: P.site.fac, area: P.site.area, floors: P.site.floors, days: P.site.days,
-    total: b.total, byType: countByType(P.cams, P.site.floors), tb: b.storage.tbH, coverage: rc.cov, ref: refCode()
+    total: b.total, byType: countByType(P.cams, P.site.floors), tb: b.storage.tbH, coverage: rc.cov, ref: refCode(), weak: weakNow()
   });
 }
 function syncWa() {
@@ -1065,7 +1170,7 @@ function summaryPairs(b) {
     [t('rArea'), fmt(P.site.area) + ' ' + t('u_m2')],
     [t('rFloors'), P.site.floors],
     [t('camCount'), types || '0'],
-    [t('coverage'), Math.round(rc.cov * 100) + '%'],
+    [t('coverage'), Math.round(rc.cov * 100) + '%' + (weakNow() ? ' · ' + t('weakBadge') : '')],
     [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb') + ' · ' + P.site.days + ' ' + t('u_days')],
     [t('eq_nvr'), b.nvrN + ' × ' + b.ch + ' ' + t('u_ch')]
   ];
@@ -1073,6 +1178,7 @@ function summaryPairs(b) {
 function renderSend() {
   const b = bom();
   $('quoteSnap').innerHTML = staticPlan(520, 'q');
+  paintWeakNotes();
   $('quoteSum').innerHTML = summaryPairs(b).map(p => '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>').join('');
   syncWa();
 }
@@ -1083,14 +1189,15 @@ function renderReport() {
   const locale = U.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB';
   const date = new Date().toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
   const meta = [[t('rDate'), date], [t('rFacility'), t('fac_' + P.site.fac)], [t('rArea'), fmt(P.site.area) + ' ' + t('u_m2')], [t('rFloors'), P.site.floors],
-    [t('camCount'), b.total], [t('coverage'), Math.round(rc.cov * 100) + '%'], [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb')], [t('rRetention'), P.site.days + ' ' + t('u_days')]];
+    [t('camCount'), b.total], [t('coverage'), Math.round(rc.cov * 100) + '%' + (weakNow() ? ' · ' + t('weakBadge') : '')], [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb')], [t('rRetention'), P.site.days + ' ' + t('u_days')]];
   const camRows = P.cams.map((c, i) => '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(t('cam_' + c.type)) + '</td><td>' + (c.fov >= 360 ? '—' : c.dir + '°') + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + fmt(doriDist(c, C.DORI_PPM.i, C), 1) + ' ' + esc(t('u_m')) + '</td></tr>').join('');
   $('report').innerHTML =
     '<header class="r-head"><div class="r-brand"><img src="../img/logo.webp" alt="" width="46" height="46"><span><b>' + esc(t('brand')) + '</b><small>' + esc(t('brandSub')) + '</small></span></div><h1 id="rTitle">' + esc(t('rTitle')) + '</h1></header>' +
     '<p class="r-disc">' + esc(t('disclaimer')) + '</p>' +
+    (weakNoteText() ? '<p class="weak weak-t">' + esc(weakNoteText()) + '</p>' : '') +
     '<div class="r-meta">' + meta.map(m => '<div>' + esc(m[0]) + '<b>' + esc(m[1]) + '</b></div>').join('') + '</div>' +
     '<h2>' + esc(t('rPlan')) + '</h2><div class="r-plan" dir="ltr">' + staticPlan(860, 'p') + '</div>' +
-    '<div class="legend"><span><i style="background:#F48C2C99"></i>' + esc(t('rLegendCov')) + '</span><span><i style="background:repeating-linear-gradient(45deg,#C8261B99 0 3px,#fff 3px 6px)"></i>' + esc(t('rLegendBlind')) + '</span><span><i style="background:#111"></i>' + esc(t('rLegendNvr')) + '</span><span><i style="background:#F48C2C"></i>' + esc(t('rLegendDoor')) + '</span></div>' +
+    '<div class="legend"><span><i style="background:#F48C2C99"></i>' + esc(t('rLegendCov')) + '</span><span><i style="background:repeating-linear-gradient(45deg,#C8261B99 0 3px,#fff 3px 6px)"></i>' + esc(t('rLegendBlind')) + '</span><span><i style="background:#111"></i>' + esc(t('rLegendNvr')) + '</span><span><i style="background:#F48C2C"></i>' + esc(t('rLegendDoor')) + '</span>' + (P.plan.rooms.some(r => isExcluded(r, C)) ? '<span><i style="background:repeating-linear-gradient(45deg,#8d8780 0 3px,#d9d5cf 3px 6px)"></i>' + esc(t('exclLegend')) + '</span>' : '') + '</div>' +
     '<h2>' + esc(t('rCams')) + '</h2><table class="tbl"><thead><tr><th>' + esc(t('rNo')) + '</th><th>' + esc(t('type')) + '</th><th>' + esc(t('camDir')) + '</th><th>' + esc(t('fov')) + '</th><th>' + esc(t('range')) + '</th><th>' + esc(t('res')) + '</th><th>' + esc(t('dori_i')) + '</th></tr></thead><tbody>' + camRows + '</tbody></table>' +
     (P.site.floors > 1 ? '<p class="help small">' + esc(t('floorsNote', { n: P.site.floors })) + '</p>' : '') +
     '<h2>' + esc(t('rEq')) + '</h2><table class="tbl">' + eqTableHtml(b) + '</table>' +
@@ -1290,7 +1397,15 @@ $('btnBack').addEventListener('click', () => go(U.step - 1));
 $('btnNext').addEventListener('click', () => go(U.step + 1));
 $('langBtn').addEventListener('click', () => setLang(U.lang === 'ar' ? 'en' : 'ar', true));
 window.addEventListener('resize', () => { layoutWork(); scheduleRender(); });
-mqMobile.addEventListener && mqMobile.addEventListener('change', () => { U.view = null; layoutWork(); scheduleRender(); });
+// weak-coverage card: phones show it at the top of the tools sheet (seen in the peek); desktops show it under the
+// palette and buttons, so the palette never moves under the pointer when the card appears or changes
+function placeWeakCard() {
+  const card = $('weakCard'), panel = card.parentNode;
+  const ref = mqMobile.matches ? panel.firstElementChild : $('covHint');
+  if (ref !== card && card.nextElementSibling !== ref) panel.insertBefore(card, ref);
+}
+placeWeakCard();
+mqMobile.addEventListener && mqMobile.addEventListener('change', () => { U.view = null; placeWeakCard(); layoutWork(); scheduleRender(); });
 window.addEventListener('pagehide', saveNow);
 
 $('btnUndo').addEventListener('click', undo);
@@ -1332,5 +1447,6 @@ if (savedLocal) offerResume(savedLocal);
 window.__planner = {
   get project() { return P; }, get ui() { return U; },
   coverage: () => cov(), bom: () => bom(), message: () => waText(), go, constants: C, sceneLoaded: () => !!v3,
+  weak: () => weakNow(), advice: () => advice(),
   undo, redo, history: () => ({ past: HIST.past.length, future: HIST.future.length }), code: () => projectCode(), preview: PREVIEW
 };

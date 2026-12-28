@@ -1,16 +1,19 @@
 /* Versioned project schema: create, validate, migrate, serialise. Pure, no DOM.
  *
- * Project file (JSON), version 1:
+ * Project file (JSON), version 2:
  * {
- *   schema: "eightlook.smart-planner.project", version: 1,
+ *   schema: "eightlook.smart-planner.project", version: 2,
  *   constantsVersion: "<C.CONSTANTS_VERSION used>", savedAt: "<ISO date>", app: "smart-planner/1",
  *   site:  { fac, area, floors, days, hours, activity, codec },
- *   plan:  { W, H, rooms:[{id,x,y,w,h,key,n,label}], openings:[{id,o,x,y,len}],
+ *   plan:  { W, H, rooms:[{id,x,y,w,h,key,n,label,excl}], openings:[{id,o,x,y,len}],
  *            bg: null | { dataUrl, ratio, wm, op, show } },
  *   cams:  [{ id, type, x, y, dir, fov, range, res }],
  *   nvr:   { x, y },
  *   state: { userEdited, autoDone, nextId }
  * }
+ * Version history: 1 = phase 1 and v2; 2 (v3, 2026-12-28) adds rooms[].excl = excluded privacy zone (no camera,
+ * left out of coverage and of the camera budget). Migration 1 -> 2 sets excl on exam rooms (r_clinic), which
+ * version 1 already left out of the coverage figure; cameras are never removed by a migration.
  * Future versions: add a migrate step in MIGRATIONS (from N to N+1) and bump PROJECT_VERSION.
  * Extension point (staff mode): add optional top-level blocks such as `survey`, `quote`, `catalogue`;
  * readers must ignore unknown blocks, so v1 readers stay compatible. */
@@ -18,7 +21,7 @@ import { FACILITIES } from './templates.js';
 import { clamp } from './geometry.js';
 
 export const PROJECT_SCHEMA = 'eightlook.smart-planner.project';
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 export const STATE_KEY = 'elb_planner_state';
 export const STATE_VERSION = 1;
 export const ROOM_KEYS = ['r_hall', 'r_office', 'r_loading', 'r_store', 'r_reception', 'r_corridor', 'r_meeting', 'r_kitchen', 'r_dining',
@@ -41,10 +44,10 @@ const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ?
 const id = (v, p) => (typeof v === 'string' && /^[a-z]\d{1,7}$/.test(v) ? v : null) || null;
 
 const MIGRATIONS = {
-  // 1: (p) => ({ ...p, version: 2, ... })
+  1: p => ({ ...p, version: 2, plan: { ...(p.plan || {}), rooms: (Array.isArray(p.plan && p.plan.rooms) ? p.plan.rooms : []).map(r => (r && typeof r === 'object' ? { ...r, excl: r.key === 'r_clinic' } : r)) } })
 };
 
-/** Validate and normalise any object into a v1 project. Throws Error('schema'|'newer'|'invalid'). */
+/** Validate and normalise any object into a current-version project (older versions are migrated). Throws Error('schema'|'newer'|'invalid'). */
 export function parseProject(obj, C) {
   if (!obj || typeof obj !== 'object' || obj.schema !== PROJECT_SCHEMA) throw new Error('schema');
   let p = obj;
@@ -75,12 +78,13 @@ export function parseProject(obj, C) {
   };
   out.plan = {
     W, H,
-    rooms: (Array.isArray(pl.rooms) ? pl.rooms : []).slice(0, 200).map(r => ({
+    rooms: (Array.isArray(pl.rooms) ? pl.rooms : []).slice(0, 200).filter(r => r && typeof r === 'object').map(r => ({
       id: takeId(r && r.id, 'r'),
       x: num(r.x, 0, W, 0), y: num(r.y, 0, H, 0), w: num(r.w, C.MIN_ROOM_SIDE_M, W, 1), h: num(r.h, C.MIN_ROOM_SIDE_M, H, 1),
       key: ROOM_KEYS.includes(r.key) ? r.key : 'r_room',
       n: Math.round(num(r.n, 0, 99, 0)),
-      label: typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, 30) : null
+      label: typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, 30) : null,
+      excl: r.excl === true
     })).filter(r => r.w > 0 && r.h > 0),
     openings: (Array.isArray(pl.openings) ? pl.openings : []).slice(0, 400).filter(o => o && (o.o === 'h' || o.o === 'v')).map(o => ({
       id: takeId(o.id, 'd'), o: o.o, x: num(o.x, 0, W, 0), y: num(o.y, 0, H, 0), len: num(o.len, C.DOOR_MIN_W_M, C.DOOR_MAX_W_M, C.DOOR_W_M)

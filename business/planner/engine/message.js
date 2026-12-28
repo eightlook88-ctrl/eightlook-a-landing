@@ -1,6 +1,7 @@
 /* WhatsApp message for line 42. Pure, no DOM. CONTRACT (the CRM parser depends on it):
  * - line 1 starts with "[منشأة]" and contains " – <Arabic sector>" (Arabic sector in BOTH languages);
  * - then short summary lines (area, floors, cameras by type, retention, storage, coverage, "from Smart Planner");
+ *   when coverage is incomplete the coverage line ends with "(غير مكتملة)" / "(incomplete)" (v3);
  * - then a blank line and "#CODE" as the last line; no other "#" anywhere; no prices, no personal data;
  * - total length under MESSAGE_MAX chars.
  * The vocabulary is kept here, not in i18n.js, so translation edits cannot break the contract. */
@@ -21,6 +22,7 @@ const W = {
     cams: (n, list) => 'الكاميرات: ' + n + (list ? ' (' + list + ')' : ''),
     keep: (d, tb) => 'الحفظ: ' + d + ' يوم · التخزين: ' + tb + ' تيرابايت',
     cov: c => 'التغطية التقديرية: ' + c + '%',
+    weak: ' (غير مكتملة)',
     sep: '، ',
     type: { dome: 'قبّة', bullet: 'أسطوانية', ptz: 'متحركة PTZ', fisheye: 'بانورامية 360°' }
   },
@@ -31,6 +33,7 @@ const W = {
     cams: (n, list) => 'Cameras: ' + n + (list ? ' (' + list + ')' : ''),
     keep: (d, tb) => 'Retention: ' + d + ' days · Storage: ' + tb + ' TB',
     cov: c => 'Estimated coverage: ' + c + '%',
+    weak: ' (incomplete)',
     sep: ', ',
     type: { dome: 'dome', bullet: 'bullet', ptz: 'PTZ', fisheye: 'fisheye 360°' }
   }
@@ -39,7 +42,8 @@ const TYPE_ORDER = ['dome', 'bullet', 'ptz', 'fisheye'];
 
 /**
  * @param {{lang:'ar'|'en', fac:string, area:number, floors:number, days:number, total:number,
- *          byType:Object<string,number>, tb:number, coverage:number, ref:string}} m
+ *          byType:Object<string,number>, tb:number, coverage:number, ref:string, weak?:boolean}} m
+ *   weak = coverage is incomplete (see C.WEAK): the coverage line says so; nothing else changes.
  */
 export function buildMessage(m) {
   const w = W[m.lang] || W.ar;
@@ -52,7 +56,7 @@ export function buildMessage(m) {
     w.area(Math.round(m.area).toLocaleString('en-US'), m.floors),
     w.cams(m.total, list),
     w.keep(m.days, (Math.round(m.tb * 10) / 10).toFixed(1)),
-    w.cov(Math.round(m.coverage * 100))
+    w.cov(Math.round(m.coverage * 100)) + (m.weak ? w.weak : '')
   ].map(clean);
   const ref = /^[A-HJ-NP-Z2-9]{5}$/.test(m.ref || '') ? m.ref : '';
   let text = lines.join('\n') + (ref ? '\n\n#' + ref : '');

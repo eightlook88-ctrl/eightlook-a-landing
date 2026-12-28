@@ -11,7 +11,7 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, AmbientLight, Color, Fog,
   Group, Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, CylinderGeometry, ShapeGeometry, Shape, BufferGeometry,
   Float32BufferAttribute, MeshStandardMaterial, MeshBasicMaterial, LineBasicMaterial, LineSegments, SpriteMaterial, Sprite,
-  CanvasTexture, DoubleSide, PCFSoftShadowMap, ACESFilmicToneMapping, SRGBColorSpace, GridHelper, Vector3, MOUSE, TOUCH
+  CanvasTexture, RepeatWrapping, DoubleSide, PCFSoftShadowMap, ACESFilmicToneMapping, SRGBColorSpace, GridHelper, Vector3, MOUSE, TOUCH
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
@@ -73,6 +73,29 @@ export function mount(container, data) {
     const s = new Sprite(new SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
     s.renderOrder = 10;
     return s;
+  }
+  // v3: flat text tag (privacy zones). Canvas text keeps Arabic shaping; direction follows the page language.
+  function tag(text, dir) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 34;
+    g.font = '800 ' + fs + 'px Segoe UI, Tahoma, Arial, sans-serif';
+    const w = Math.ceil(g.measureText(text).width) + 36;
+    c.width = w; c.height = 60;
+    g.fillStyle = 'rgba(40,36,32,0.86)'; g.beginPath(); g.roundRect ? g.roundRect(0, 0, w, 60, 14) : g.rect(0, 0, w, 60); g.fill();
+    g.direction = dir || 'rtl'; g.font = '800 ' + fs + 'px Segoe UI, Tahoma, Arial, sans-serif';
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, 32);
+    const tex = new CanvasTexture(c); tex.colorSpace = SRGBColorSpace;
+    const s = new Sprite(new SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
+    s.renderOrder = 9; s.userData.aspect = w / 60;
+    return s;
+  }
+  function stripes() {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#d4cfc8'; g.fillRect(0, 0, 64, 64);
+    g.strokeStyle = '#8d8780'; g.lineWidth = 10;
+    for (let i = -64; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 64, 0); g.stroke(); }
+    const tex = new CanvasTexture(c); tex.colorSpace = SRGBColorSpace; tex.wrapS = tex.wrapT = RepeatWrapping;
+    return tex;
   }
   function flatShape(pts, y, mat) {
     const sh = new Shape();
@@ -136,11 +159,21 @@ export function mount(container, data) {
     world.add(grid);
 
     const floorMat = new MeshStandardMaterial({ color: 0xdedbd6, roughness: 0.9 });
-    const privMat = new MeshStandardMaterial({ color: 0xbdb8b2, roughness: 0.95 });
+    const stripeTex = d.rooms.some(r => r.priv) ? stripes() : null;
     for (const r of d.rooms) {
-      const f = new Mesh(new PlaneGeometry(r.w, r.h), r.priv ? privMat : floorMat);
+      let mat = floorMat;
+      if (r.priv) {                                   // excluded privacy zone: striped floor + a floating tag
+        const tx = stripeTex.clone(); tx.needsUpdate = true; tx.repeat.set(r.w / 1.2, r.h / 1.2);
+        mat = new MeshStandardMaterial({ map: tx, roughness: 0.95 });
+      }
+      const f = new Mesh(new PlaneGeometry(r.w, r.h), mat);
       f.rotation.x = -Math.PI / 2; f.position.set(r.x + r.w / 2, 0, r.y + r.h / 2); f.receiveShadow = true;
       world.add(f);
+      if (r.priv && d.privLabel) {
+        const tg = tag(d.privLabel, d.dir), h = Math.min(1.6, Math.max(0.9, D / 22));
+        tg.scale.set(h * tg.userData.aspect, h, 1); tg.position.set(r.x + r.w / 2, d.wallH * 0.55, r.y + r.h / 2);
+        world.add(tg);
+      }
     }
     // blind spots (red tint on the floor)
     if (d.cams.length && d.blind.length) {

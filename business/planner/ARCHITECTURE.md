@@ -22,21 +22,21 @@ The only build step is the 3D chunk, which is committed already built.
 
 | Module | Main exports |
 |---|---|
-| `geometry.js` | Room edges, and `walls(rooms, openings)`, which returns the edges minus openings. Also hit tests, `visPoly` and `sees`. |
-| `coverage.js` | `computeCoverage(plan, C)` returns `{cov, cells, covered, blind, vis, walls}`. It samples a grid, casts rays, and walls block the view. |
+| `geometry.js` | Room edges, and `walls(rooms, openings)`, which returns the edges minus openings. Also hit tests, `visPoly`, `sees`, `isExcluded(room, C)` (`room.excl`, else `ROOM_ROLE` = private) and `planArea` (area without excluded rooms). |
+| `coverage.js` | `computeCoverage(plan, C)` returns `{cov, cells, covered, blind, vis, walls, doors}`. It samples a grid over the non-excluded rooms, casts rays, and walls block the view. `doorTargets` lists every opening as an **entrance** (a room on one side only, i.e. an outside wall) or an inside **door**, with probe points `PLACE.doorProbeM` inside; `doorStatus` says which a camera sees. |
 | `storage.js` | `calcStorage(p, C)`: Mbps, GB, TB, and TB with headroom. |
 | `bom.js` | `calcBom(p, C)`: equipment rows keyed `cam_*`, `nvr`, `hdd`, `poe`, `cable`, `rack`, `monitor`. There are no prices. |
 | `optics.js` | `doriDist` and `lensMm`. |
-| `templates.js` | Facility layouts as data (`LAYOUTS`), `makeTemplate`, `autoDoors`, `suggestCount`. |
-| `autoplace.js` | `autoPlace(plan, fac, C, nextId)`: the first layout. One camera budget per floor (`cameraBudget` = max(MIN_CAMERAS_PER_FLOOR, ceil(room area / CAMERA_DENSITY_M2))), shared out by room role (`ROOM_ROLE`) in `allocate`: one camera per key room (largest first) and their extras, then one per optional room of at least `AUTO.optMinM2`, then the equipment room, then optional extras, then smaller optional rooms if anything is left; private rooms get none. Step 1 shows the same count. |
+| `templates.js` | Facility layouts as data (`LAYOUTS`), facility entrances on the outer wall (`ENTRANCES`, `entranceDoors`), `makeTemplate` (rooms carry `excl`), `autoDoors`, `suggestCount`. |
+| `autoplace.js` | v3, layout-aware. `planBudget` = max(MIN_CAMERAS_PER_FLOOR, ceil(area of non-excluded rooms / CAMERA_DENSITY_M2)), 0 if every room is excluded. `buildModel` samples the floor (≤ `PLACE.sampleMaxN` weighted points; key rooms ×`wKey`, corridors ×`wCorridor`, plus `wEntranceM2`/`wDoorM2` per entrance/door) and builds candidate spots in corners, along walls (every `wallStepM`), at corridor ends, aimed at the room centre, along the long axis and at doors; each candidate's view is precomputed with wall occlusion. `optimise` picks greedily the candidate with the largest weighted gain (spacing `minSpacingM`, `maxPerRoom`), runs `swapPasses` of one-swap improvement, then fills the rest of the budget with a "second look" at the most important areas. Deterministic (ties go to the lowest index). Hosting rules: `canHost` (entrance rooms always; optional rooms from `AUTO.optMinM2`; excluded rooms never). `coverageAdvice(plan, cams, …)` returns `{weak, cov, doors, add:{cams, n, cov, reached}, improve:{cams, cov, worth}}` for the weak-coverage card (`WEAK.minCoverage` or any entrance unseen). Step 1 shows the same count as step 3. |
 | `project.js` | The project schema: `newProject`, `parseProject` (validates, clamps and migrates), `serializeProject`, and the state wrapper. |
 | `message.js` | The WhatsApp message contract: `buildMessage` and `SECTOR_AR`. |
 
 ## Data
 
-**Project file** (`schema: "eightlook.smart-planner.project"`, `version: 1`) contains:
+**Project file** (`schema: "eightlook.smart-planner.project"`, `version: 2`) contains:
 - `site`: facility, area, floors, days, hours, activity, codec;
-- `plan`: `W`, `H`, `rooms[]`, `openings[]`, `nvr`, and the optional `bg` image as a data URL;
+- `plan`: `W`, `H`, `rooms[]` (each with `excl`: privacy zone, no cameras, out of coverage and budget), `openings[]`, `nvr`, and the optional `bg` image as a data URL;
 - `cams[]`;
 - `state`: `nextId`, `autoDone`, `userEdited`;
 - `constantsVersion`.
@@ -49,6 +49,10 @@ The project can also travel as a **project code**: `ELP1.` + base64 of the proje
 
 The interface language is stored in localStorage under `elb_lang`. A `?lang=ar|en` parameter overrides it.
 
+**v1 → v2 migration** (`MIGRATIONS[1]` in `project.js`): rooms get `excl = (key === 'r_clinic')`. Cameras are never removed, so a v1 camera inside an exam room stays until the customer moves it. Saved state (`{v: 1}` wrappers) and the `ELP1.` code prefix are unchanged; codes holding a v1 project migrate on paste.
+
+**Weak coverage** (`app.js`): below `WEAK.minCoverage` or with an entrance unseen, step 3 shows the card (needs N more → X%, «Add suggested cameras», «Improve positions»), red markers on unseen doors, and the coverage bar says «incomplete». Steps 4–6, the report and the WhatsApp coverage line say so too (message contract unchanged: the suffix only goes on the coverage line).
+
 **Schema changes:**
 1. Bump `PROJECT_VERSION`.
 2. Add a migration step in `parseProject`, which upgrades old files. Files newer than the page are rejected with an explanation.
@@ -60,7 +64,7 @@ The interface language is stored in localStorage under `elb_lang`. A `?lang=ar|e
 2. **Staff mode.** Load a project file from a customer, adjust it, and export a quote. Reuse `parseProject`, `calcBom` and the 3D module. Put the staff UI on its own route behind CRM login; do not add it to this public page.
 3. **New camera types or lenses.** Add an entry to `C.CAMERA_TYPES` and to `LENS_FOV_DEG`, plus i18n labels and a palette icon. Coverage and BOM pick the new type up automatically.
 4. **New facilities.** Add a layout to `LAYOUTS`, a density to `C.DENSITY`, a sector to `SECTOR_AR` and a chip in `index.html`. The chip must use the exact Arabic value the CRM expects.
-5. **Multi-floor plans.** Today floors multiply one plan. A future version could hold `plans[]`, which needs schema v2 and a migration.
+5. **Multi-floor plans.** Today floors multiply one plan. A future version could hold `plans[]`, which needs schema v3 and a migration.
 6. **PDF plans.** Rejected on purpose for now, to avoid a large PDF library. pdf.js could be added later as another lazy chunk.
 7. **Constants approval.** When the team approves values, edit `constants.js`, change `CONSTANTS_VERSION`, and update the expected numbers in `verify-build.cjs`.
 

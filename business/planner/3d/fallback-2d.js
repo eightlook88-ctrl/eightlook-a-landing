@@ -31,7 +31,13 @@ export function mount(container, data) {
       if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 1; g.stroke(); }
     };
     poly([Q(0, 0, 0), Q(d.W, 0, 0), Q(d.W, d.H, 0), Q(0, d.H, 0)], '#1a1a1a', '#ffffff22', 1);
-    for (const r of d.rooms) poly([Q(r.x, r.y, 0), Q(r.x + r.w, r.y, 0), Q(r.x + r.w, r.y + r.h, 0), Q(r.x, r.y + r.h, 0)], '#2c2c2c', '#ffffff30', 1);
+    for (const r of d.rooms) poly([Q(r.x, r.y, 0), Q(r.x + r.w, r.y, 0), Q(r.x + r.w, r.y + r.h, 0), Q(r.x, r.y + r.h, 0)], r.priv ? '#57504a' : '#2c2c2c', '#ffffff30', 1);
+    for (const r of d.rooms) {                         // v3: excluded privacy zones are tagged
+      if (!r.priv || !d.privLabel) continue;
+      const q = Q(r.x + r.w / 2, r.y + r.h / 2, 0.05);
+      g.font = '800 12px Segoe UI, Tahoma, Arial, sans-serif'; g.direction = d.dir || 'rtl';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(d.privLabel, q[0], q[1]);
+    }
     if (d.cams.length) for (const b of d.blind) poly([Q(b[0], b[1], 0.01), Q(b[0] + b[2], b[1], 0.01), Q(b[0] + b[2], b[1] + b[3], 0.01), Q(b[0], b[1] + b[3], 0.01)], 'rgba(200,38,27,.30)');
     for (const c of d.cams) {
       const vp = c.vis; if (!vp) continue;

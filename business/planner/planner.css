@@ -361,3 +361,27 @@ body.dlg-open{overflow:hidden}
 .is-preview .no-preview{display:none!important}
 
 @media(prefers-reduced-motion:reduce){.btn,.meter i,.side{transition:none}.step.on,.resume,.dlg,.kpi,#plan .pop,#plan .sweep{animation:none!important}}
+
+/* v3: weak coverage card, incomplete-coverage notes, privacy zones */
+.weak{border:1.5px solid #d99a94;background:#FDF1EF;border-radius:12px;padding:10px 12px;margin:8px 0 6px;color:#5c130d;font-size:14px;line-height:1.5}
+.weak p{margin:0 0 4px}
+.weak .weak-t{font-weight:800;color:var(--bad);font-size:15px}
+.weak .row{margin-top:6px;flex-wrap:wrap;gap:8px}
+.weak .btn.pri{background:var(--bad);border-color:var(--bad);color:#fff}
+body:not([data-step="3"]) #weakCard{display:none}
+.covflag{margin-inline-start:auto;font-weight:800;font-size:12.5px;padding:2px 8px;border-radius:999px;background:#C8261B;color:#fff;white-space:nowrap}
+.covflag.ok{background:#17602e}
+.covbar.is-weak b#covPct{color:#FF8A80}
+.kpi.bad b{color:var(--bad)}
+.legend3d{font-size:13.5px;color:var(--g);margin:8px 0 0;display:flex;align-items:center;gap:8px}
+.legend3d i{display:inline-block;width:18px;height:12px;border-radius:3px;background:repeating-linear-gradient(45deg,#8d8780 0 3px,#d9d5cf 3px 6px);flex:none}
+@media (max-width:900px){.weak{font-size:13.5px;padding:8px 10px;margin:6px 0}}
+@media print{.weak .btn{display:none}}
+.scene-cov b.bad{color:#FF8A80}
+@media (max-width:900px){
+  .weak{margin:2px 0 8px}
+  .weak p{font-size:13px;line-height:1.4;margin:0 0 2px}
+  .weak .weak-t{font-size:14px}
+  .weak .row{margin-top:4px}
+  .weak .btn.sm{min-height:38px;padding-block:4px}
+}

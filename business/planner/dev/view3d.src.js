@@ -4,17 +4,19 @@
  *
  * API (same as ../3d/fallback-2d.js):
  *   mount(container, data) -> { update(data), setSpin(on), reset(), top(), pause(), resume(), dispose() }
- * data = { W, H, rooms, walls:[[x1,y1,x2,y2]], openings, cams:[{x,y,dir,fov,range,type,n,vis:[[x,y]]}],
- *          blind:[[x,y,w,h]], nvr:{x,y}, wallH, camH }   (metres, plan y = world z) */
+ * data = { W, H, rooms:[{x,y,w,h,priv}], walls:[[x1,y1,x2,y2]], openings, cams:[{x,y,dir,fov,range,type,n,vis:[[x,y]]}],
+ *          blind:[[x,y,w,h]], nvr:{x,y}, wallH, camH, motion }   (metres, plan y = world z)
+ * motion = false under prefers-reduced-motion: no cone opening, no scan sweep, no camera fly-to. */
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, AmbientLight, Color, Fog,
   Group, Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, CylinderGeometry, ShapeGeometry, Shape, BufferGeometry,
-  Float32BufferAttribute, MeshStandardMaterial, MeshBasicMaterial, SpriteMaterial, Sprite, CanvasTexture,
-  DoubleSide, PCFSoftShadowMap, ACESFilmicToneMapping, SRGBColorSpace
+  Float32BufferAttribute, MeshStandardMaterial, MeshBasicMaterial, LineBasicMaterial, LineSegments, SpriteMaterial, Sprite,
+  CanvasTexture, DoubleSide, PCFSoftShadowMap, ACESFilmicToneMapping, SRGBColorSpace, GridHelper, Vector3, MOUSE, TOUCH
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const ORANGE = 0xF48C2C;
+const BG = 0x121212;
 
 export function mount(container, data) {
   const mobile = Math.min(window.innerWidth, window.innerHeight) < 700;
@@ -23,30 +25,42 @@ export function mount(container, data) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = SRGBColorSpace;
   container.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-hidden', 'true');
 
   const scene = new Scene();
-  scene.background = new Color(0x141414);
+  scene.background = new Color(BG);
   const cam = new PerspectiveCamera(42, 1, 0.1, 2000);
   const controls = new OrbitControls(cam, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.maxPolarAngle = Math.PI * 0.47;
-  controls.autoRotateSpeed = 0.9;
+  controls.maxPolarAngle = Math.PI * 0.48;
+  controls.autoRotateSpeed = 0.8;
+  controls.screenSpacePanning = true;
+  controls.zoomToCursor = true;
+  controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+  controls.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
 
-  scene.add(new HemisphereLight(0xffffff, 0x2b2b2b, 1.15));
-  scene.add(new AmbientLight(0xffffff, 0.18));
-  const sun = new DirectionalLight(0xfff4ea, 1.7);
+  // lighting: warm sky / dark ground, a soft key light with shadows, a cool fill and a faint orange rim
+  scene.add(new HemisphereLight(0xfff6ee, 0x23201d, 1.05));
+  scene.add(new AmbientLight(0xffffff, 0.12));
+  const sun = new DirectionalLight(0xfff1e2, 1.9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
-  sun.shadow.radius = 4;
-  sun.shadow.bias = -0.0005;
+  sun.shadow.radius = 5;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
+  const fill = new DirectionalLight(0xdfe8ff, 0.45);
+  const rim = new DirectionalLight(0xffb070, 0.35);
+  scene.add(fill, rim);
 
-  let world = null, D = 30, paused = false, raf = 0;
+  let world = null, D = 30, paused = false, raf = 0, motion = true;
+  let anim = [];                                   // per-frame updaters (cone opening, scan sweep)
+  let fly = null;                                  // camera fly-to { from, to, tf, tt, t0, ms }
+  const clock = () => (window.performance && performance.now ? performance.now() : Date.now());
 
   function label(text) {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64;
@@ -69,26 +83,68 @@ export function mount(container, data) {
     return m;
   }
 
+  // ---- camera models (generic, no brand): white housings, smoked lenses, orange status ring
+  const M = {
+    white: new MeshStandardMaterial({ color: 0xf7f7f5, roughness: 0.32, metalness: 0.05 }),
+    grey: new MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.5, metalness: 0.3 }),
+    dark: new MeshStandardMaterial({ color: 0x141414, roughness: 0.4, metalness: 0.2 }),
+    smoke: new MeshStandardMaterial({ color: 0x1b1b1f, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.92 }),
+    glow: new MeshStandardMaterial({ color: ORANGE, emissive: ORANGE, emissiveIntensity: 1.1, roughness: 0.4 })
+  };
+  function cameraModel(c) {
+    const g = new Group();
+    const shadow = m => { m.castShadow = true; return m; };
+    if (c.type === 'dome' || c.type === 'fisheye') {
+      const fish = c.type === 'fisheye';
+      const base = shadow(new Mesh(new CylinderGeometry(fish ? 0.24 : 0.2, fish ? 0.24 : 0.2, 0.06, 28), M.white)); base.position.y = 0.03; g.add(base);
+      const ring = new Mesh(new CylinderGeometry(fish ? 0.245 : 0.205, fish ? 0.245 : 0.205, 0.015, 28), M.glow); ring.position.y = -0.005; g.add(ring);
+      const dome = shadow(new Mesh(new SphereGeometry(fish ? 0.17 : 0.15, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.smoke));
+      dome.rotation.x = Math.PI; dome.scale.y = fish ? 0.45 : 0.9; g.add(dome);
+    } else if (c.type === 'ptz') {
+      const arm = shadow(new Mesh(new BoxGeometry(0.08, 0.22, 0.08), M.white)); arm.position.y = 0.1; g.add(arm);
+      const head = shadow(new Mesh(new CylinderGeometry(0.2, 0.2, 0.16, 28), M.white)); head.position.y = -0.06; g.add(head);
+      const ring = new Mesh(new CylinderGeometry(0.205, 0.205, 0.02, 28), M.glow); ring.position.y = -0.14; g.add(ring);
+      const dome = shadow(new Mesh(new SphereGeometry(0.18, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.smoke)); dome.rotation.x = Math.PI; dome.position.y = -0.14; g.add(dome);
+    } else {                                                 // bullet: bracket + housing + sun shield, aimed along dir
+      const a = -c.dir * Math.PI / 180;
+      const head = new Group(); head.rotation.y = a; g.add(head);
+      const arm = shadow(new Mesh(new BoxGeometry(0.22, 0.05, 0.05), M.grey)); arm.position.set(-0.12, 0.02, 0); head.add(arm);
+      const body = shadow(new Mesh(new CylinderGeometry(0.085, 0.095, 0.42, 20), M.white)); body.rotation.z = Math.PI / 2; body.position.set(0.12, -0.04, 0); head.add(body);
+      const shield = shadow(new Mesh(new BoxGeometry(0.5, 0.02, 0.22), M.white)); shield.position.set(0.14, 0.06, 0); head.add(shield);
+      const lens = new Mesh(new CylinderGeometry(0.06, 0.06, 0.02, 20), M.smoke); lens.rotation.z = Math.PI / 2; lens.position.set(0.34, -0.04, 0); head.add(lens);
+      const led = new Mesh(new SphereGeometry(0.018, 10, 8), M.glow); led.position.set(0.34, -0.1, 0); head.add(led);
+      head.rotation.order = 'YZX'; head.rotation.z = -0.22;          // tilt down a little
+    }
+    return g;
+  }
+
   function build(d) {
     if (world) { disposeTree(world); scene.remove(world); }
+    anim = [];
+    motion = d.motion !== false;
     world = new Group();
     world.position.set(-d.W / 2, 0, -d.H / 2);
     D = Math.max(d.W, d.H, 8);
-    scene.fog = new Fog(0x141414, D * 2.2, D * 5);
+    scene.fog = new Fog(BG, D * 2.4, D * 5.5);
 
-    const ground = new Mesh(new PlaneGeometry(D * 8, D * 8), new MeshStandardMaterial({ color: 0x1c1c1c, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(d.W / 2, -0.01, d.H / 2); ground.receiveShadow = true;
+    const ground = new Mesh(new PlaneGeometry(D * 8, D * 8), new MeshStandardMaterial({ color: 0x1a1a1a, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(d.W / 2, -0.02, d.H / 2); ground.receiveShadow = true;
     world.add(ground);
+    const step = D > 60 ? 5 : D > 25 ? 2 : 1;
+    const grid = new GridHelper(Math.ceil(D * 2.4 / step) * step, Math.ceil(D * 2.4 / step), 0x3a3a3a, 0x262626);
+    grid.position.set(d.W / 2, -0.012, d.H / 2);
+    world.add(grid);
 
-    const floorMat = new MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.92 });
+    const floorMat = new MeshStandardMaterial({ color: 0xdedbd6, roughness: 0.9 });
+    const privMat = new MeshStandardMaterial({ color: 0xbdb8b2, roughness: 0.95 });
     for (const r of d.rooms) {
-      const f = new Mesh(new PlaneGeometry(r.w, r.h), floorMat);
+      const f = new Mesh(new PlaneGeometry(r.w, r.h), r.priv ? privMat : floorMat);
       f.rotation.x = -Math.PI / 2; f.position.set(r.x + r.w / 2, 0, r.y + r.h / 2); f.receiveShadow = true;
       world.add(f);
     }
     // blind spots (red tint on the floor)
     if (d.cams.length && d.blind.length) {
-      const bm = new MeshBasicMaterial({ color: 0xC8261B, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false });
+      const bm = new MeshBasicMaterial({ color: 0xC8261B, transparent: true, opacity: 0.38, depthWrite: false, toneMapped: false });
       const pos = [];
       for (const b of d.blind) {
         const x1 = b[0], z1 = b[1], x2 = b[0] + b[2], z2 = b[1] + b[3], y = 0.012;
@@ -97,9 +153,10 @@ export function mount(container, data) {
       const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3));
       world.add(new Mesh(g, bm));
     }
-    // walls (with door gaps)
-    const wallMat = new MeshStandardMaterial({ color: 0xf4f1ee, roughness: 0.8 });
-    const T = 0.14;
+    // walls (with door gaps) and a dark cap line on top for crisp edges
+    const wallMat = new MeshStandardMaterial({ color: 0xf3efe9, roughness: 0.78 });
+    const capMat = new MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6 });
+    const T = 0.14, capH = 0.04;
     for (const w of d.walls) {
       const len = Math.hypot(w[2] - w[0], w[3] - w[1]);
       if (len < 0.02) continue;
@@ -108,50 +165,89 @@ export function mount(container, data) {
       m.position.set((w[0] + w[2]) / 2, d.wallH / 2, (w[1] + w[3]) / 2);
       m.castShadow = true; m.receiveShadow = true;
       world.add(m);
+      const cap = new Mesh(new BoxGeometry(horiz ? len + T + 0.01 : T + 0.01, capH, horiz ? T + 0.01 : len + T + 0.01), capMat);
+      cap.position.set((w[0] + w[2]) / 2, d.wallH + capH / 2, (w[1] + w[3]) / 2);
+      world.add(cap);
     }
-    // coverage: lit floor patch + translucent cone from the camera
-    const covMat = new MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.4, depthWrite: false, side: DoubleSide, toneMapped: false });
-    const coneMat = new MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide, toneMapped: false });
-    const bodyMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1, emissive: 0x2a1400 });
-    const ptzMat = new MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4, emissive: 0x000000 });
-    const lensMat = new MeshStandardMaterial({ color: ORANGE, emissive: ORANGE, emissiveIntensity: 0.9 });
-    for (const c of d.cams) {
+    // coverage: lit floor patch + translucent cone + bright outline; cones open from the camera, then a scan sweeps
+    const covMat = new MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.34, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const coneMat = new MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.13, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const lineMat = new LineBasicMaterial({ color: 0xFFB36B, transparent: true, opacity: 0.85, toneMapped: false });
+    const scanMat = new MeshBasicMaterial({ color: 0xFFD2A6, transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const t0 = clock();
+    d.cams.forEach((c, ci) => {
       const vp = c.vis || [];
+      const holder = new Group(); holder.position.set(c.x, 0, c.y);       // scaled around the camera for the opening
+      const local = p => [p[0] - c.x, p[1] - c.y];
       if (vp.length > 2) {
-        world.add(flatShape(vp, 0.02, covMat));
+        holder.add(flatShape(vp.map(local), 0.02, covMat));
         const ring = c.fov >= 360 ? vp.concat([vp[0]]) : vp.slice(1);
-        const pos = [];
-        for (let i = 0; i < ring.length - 1; i++) pos.push(c.x, d.camH, c.y, ring[i][0], 0.03, ring[i][1], ring[i + 1][0], 0.03, ring[i + 1][1]);
+        const pos = [], lines = [];
+        for (let i = 0; i < ring.length - 1; i++) {
+          const a = local(ring[i]), b = local(ring[i + 1]);
+          pos.push(0, d.camH, 0, a[0], 0.03, a[1], b[0], 0.03, b[1]);
+          lines.push(a[0], 0.035, a[1], b[0], 0.035, b[1]);
+        }
+        if (c.fov < 360) {
+          const a = local(ring[0]), b = local(ring[ring.length - 1]);
+          lines.push(0, d.camH, 0, a[0], 0.035, a[1], 0, d.camH, 0, b[0], 0.035, b[1]);
+        }
         const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-        world.add(new Mesh(g, coneMat));
+        holder.add(new Mesh(g, coneMat));
+        const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(lines, 3));
+        holder.add(new LineSegments(lg, lineMat));
+        // scan wedge: a narrow bright slice that sweeps across the visible floor (rays of the visibility polygon)
+        if (motion && ring.length > 6) {
+          const k = Math.max(2, Math.round(ring.length / 14));
+          const sg = new BufferGeometry();
+          const arr = new Float32Array((k) * 9);
+          sg.setAttribute('position', new Float32BufferAttribute(arr, 3));
+          const sm = new Mesh(sg, scanMat); sm.frustumCulled = false; holder.add(sm);
+          const span = ring.length - 1 - k, period = 3200 + (ci % 5) * 400, phase = ci * 700;
+          anim.push(now => {
+            const u = ((now - t0 + phase) % period) / period;
+            const s = Math.round((c.fov >= 360 ? u : 0.5 - 0.5 * Math.cos(u * Math.PI * 2)) * span);
+            const at = sg.attributes.position;
+            for (let j = 0; j < k; j++) {
+              const a = local(ring[s + j]), b = local(ring[s + j + 1]);
+              at.setXYZ(j * 3, 0, 0.04, 0); at.setXYZ(j * 3 + 1, a[0], 0.04, a[1]); at.setXYZ(j * 3 + 2, b[0], 0.04, b[1]);
+            }
+            at.needsUpdate = true;
+          });
+        }
       }
-      const body = new Group();
+      if (motion) {
+        holder.scale.setScalar(0.001);
+        const delay = Math.min(ci * 90, 1200);
+        let done = false;
+        anim.push(now => {
+          if (done) return;
+          const u = Math.min(1, Math.max(0, (now - t0 - delay) / 750));
+          const e = 1 - Math.pow(1 - u, 3);
+          holder.scale.set(Math.max(0.001, e), 1, Math.max(0.001, e));
+          if (u >= 1) done = true;
+        });
+      }
+      world.add(holder);
+      const body = cameraModel(c);
       body.position.set(c.x, d.camH, c.y);
-      if (c.type === 'dome' || c.type === 'fisheye') {
-        const s = new Mesh(new SphereGeometry(0.22, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), bodyMat);
-        s.rotation.x = Math.PI; s.castShadow = true; body.add(s);
-      } else {
-        const len = c.type === 'ptz' ? 0.3 : 0.5;
-        const b = new Mesh(c.type === 'ptz' ? new SphereGeometry(0.24, 20, 14) : new CylinderGeometry(0.11, 0.11, len, 16), c.type === 'ptz' ? ptzMat : bodyMat);
-        if (c.type !== 'ptz') { b.rotation.z = Math.PI / 2; b.rotation.y = -c.dir * Math.PI / 180; }
-        b.castShadow = true; body.add(b);
-      }
-      const lens = new Mesh(new SphereGeometry(0.07, 12, 8), lensMat);
-      const a = c.dir * Math.PI / 180;
-      lens.position.set(c.fov >= 360 ? 0 : Math.cos(a) * 0.2, -0.12, c.fov >= 360 ? 0 : Math.sin(a) * 0.2);
-      body.add(lens);
       const ls = Math.min(2.4, Math.max(0.9, D / 26)); const lb = label(c.n); lb.scale.set(ls, ls, 1); lb.position.set(0, 0.35 + ls * 0.55, 0);
       body.add(lb);
       world.add(body);
-    }
-    // recorder
-    const nvr = new Mesh(new BoxGeometry(0.7, 0.9, 0.5), new MeshStandardMaterial({ color: 0x111111, roughness: 0.5, emissive: 0x3a1a00 }));
-    nvr.position.set(d.nvr.x, 0.45, d.nvr.y); nvr.castShadow = true;
+    });
+    // recorder: dark box with an orange front strip
+    const nvr = new Group();
+    const box = new Mesh(new BoxGeometry(0.7, 0.9, 0.5), new MeshStandardMaterial({ color: 0x111111, roughness: 0.45, metalness: 0.2 }));
+    box.position.y = 0.45; box.castShadow = true; nvr.add(box);
+    const strip = new Mesh(new BoxGeometry(0.5, 0.04, 0.01), M.glow); strip.position.set(0, 0.75, 0.255); nvr.add(strip);
+    nvr.position.set(d.nvr.x, 0, d.nvr.y);
     world.add(nvr);
 
     scene.add(world);
     sun.position.set(D * 0.6, D * 1.4, D * 0.8);
     sun.target.position.set(0, 0, 0);
+    fill.position.set(-D, D * 0.8, -D * 0.4);
+    rim.position.set(-D * 0.3, D * 0.5, D * 1.2);
     const sc = sun.shadow.camera; sc.left = -D; sc.right = D; sc.top = D; sc.bottom = -D; sc.near = 0.5; sc.far = D * 4; sc.updateProjectionMatrix();
     controls.minDistance = 3; controls.maxDistance = D * 3;
   }
@@ -166,18 +262,24 @@ export function mount(container, data) {
     const v = cam.fov * Math.PI / 360, h = Math.atan(Math.tan(v) * cam.aspect);
     return r / Math.sin(Math.min(v, h)) * 1.02;
   }
-  function reset() {
-    const d = fitDist(D * 0.62), dir = [0.42, 0.62, 0.66], n = Math.hypot(...dir);
-    cam.position.set(dir[0] / n * d, dir[1] / n * d, dir[2] / n * d);
-    controls.target.set(0, 0, 0); controls.update();
+  function goTo(pos, animate) {
+    const to = new Vector3(pos[0], pos[1], pos[2]), tt = new Vector3(0, 0, 0);
+    if (!animate || !motion) { fly = null; cam.position.copy(to); controls.target.copy(tt); controls.update(); return; }
+    fly = { from: cam.position.clone(), to, tf: controls.target.clone(), tt, t0: clock(), ms: 650 };
   }
-  function top() {
-    cam.position.set(0, fitDist(D * 0.58), 0.001);
-    controls.target.set(0, 0, 0); controls.update();
-  }
+  function resetPos() { const d = fitDist(D * 0.62), dir = [0.42, 0.62, 0.66], n = Math.hypot(...dir); return [dir[0] / n * d, dir[1] / n * d, dir[2] / n * d]; }
+  function reset(animate) { goTo(resetPos(), animate !== false); }
+  function top() { goTo([0, fitDist(D * 0.58), 0.001], true); }
   function loop() {
     raf = 0;
     if (paused) return;
+    const now = clock();
+    if (fly) {
+      const u = Math.min(1, (now - fly.t0) / fly.ms), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      cam.position.lerpVectors(fly.from, fly.to, e); controls.target.lerpVectors(fly.tf, fly.tt, e);
+      if (u >= 1) fly = null;
+    }
+    for (const f of anim) f(now);
     controls.update();
     renderer.render(scene, cam);
     raf = requestAnimationFrame(loop);
@@ -185,25 +287,27 @@ export function mount(container, data) {
   function disposeTree(o) {
     o.traverse(n => {
       if (n.geometry) n.geometry.dispose();
-      if (n.material) { if (n.material.map) n.material.map.dispose(); n.material.dispose(); }
+      if (n.material && !Object.values(M).includes(n.material)) { if (n.material.map) n.material.map.dispose(); n.material.dispose(); }
     });
   }
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
   if (ro) ro.observe(container); else window.addEventListener('resize', resize);
+  controls.addEventListener('start', () => { fly = null; });
 
-  build(data); resize(); reset(); loop();
+  build(data); resize(); reset(false); loop();
 
   return {
     kind: 'webgl',
     update(d) { build(d); resize(); },
     setSpin(on) { controls.autoRotate = !!on; },
-    reset, top,
+    reset: () => reset(true), top,
     pause() { paused = true; if (raf) cancelAnimationFrame(raf); raf = 0; },
     resume() { if (!paused) return; paused = false; resize(); loop(); },
     dispose() {
       paused = true; if (raf) cancelAnimationFrame(raf);
       if (ro) ro.disconnect();
       if (world) disposeTree(world);
+      Object.values(M).forEach(m => m.dispose());
       controls.dispose(); renderer.dispose(); renderer.domElement.remove();
     }
   };

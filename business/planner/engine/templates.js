@@ -92,3 +92,5 @@ export function suggestCount(fac, area, floors, C) {
   const d = C.CAMERA_DENSITY_M2[fac] || C.CAMERA_DENSITY_M2.other;
   return Math.max(C.MIN_CAMERAS_PER_FLOOR, Math.ceil(area / d)) * (floors || 1);
 }
+// Note: the planner's step 1 shows the count that automatic placement actually gives on the sample
+// layout (never more than this budget), so the suggestion and step 3 agree.

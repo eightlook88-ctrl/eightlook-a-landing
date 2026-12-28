@@ -1,6 +1,7 @@
 /* Coverage: share of the drawn floor area that at least one camera sees. Pure, no DOM.
  * The floor inside the drawn rooms is sampled on a square grid (C.COVERAGE_GRID_M, doubled
- * while the cell count exceeds C.COVERAGE_MAX_CELLS). Walls (minus door openings) block the view. */
+ * while the cell count exceeds C.COVERAGE_MAX_CELLS). Walls (minus door openings) block the view.
+ * Rooms whose role is 'private' in C.ROOM_ROLE (exam rooms) are left out of the figure and of the blind spots. */
 import { walls, roomAt, visPoly, sees } from './geometry.js';
 
 /**
@@ -23,7 +24,8 @@ export function computeCoverage(plan, C) {
     let run = -1;
     for (let i = 0; i < nx; i++) {
       const x = (i + 0.5) * step;
-      const inside = !!roomAt(plan.rooms, x, y);
+      const rm = roomAt(plan.rooms, x, y);
+      const inside = !!rm && !(C.ROOM_ROLE && C.ROOM_ROLE[rm.key] === 'private');
       let seen = false;
       if (inside) {
         cells++;

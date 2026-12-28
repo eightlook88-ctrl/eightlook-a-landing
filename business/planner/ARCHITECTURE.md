@@ -28,7 +28,7 @@ The only build step is the 3D chunk, which is committed already built.
 | `bom.js` | `calcBom(p, C)`: equipment rows keyed `cam_*`, `nvr`, `hdd`, `poe`, `cable`, `rack`, `monitor`. There are no prices. |
 | `optics.js` | `doriDist` and `lensMm`. |
 | `templates.js` | Facility layouts as data (`LAYOUTS`), `makeTemplate`, `autoDoors`, `suggestCount`. |
-| `autoplace.js` | `autoPlace(plan, fac, C, nextId)`: the heuristic first layout. |
+| `autoplace.js` | `autoPlace(plan, fac, C, nextId)`: the first layout. One camera budget per floor (`cameraBudget` = max(MIN_CAMERAS_PER_FLOOR, ceil(room area / CAMERA_DENSITY_M2))), shared out by room role (`ROOM_ROLE`: key rooms first, then the equipment room, then optional rooms; private rooms get none) in `allocate`. Step 1 shows the same count. |
 | `project.js` | The project schema: `newProject`, `parseProject` (validates, clamps and migrates), `serializeProject`, and the state wrapper. |
 | `message.js` | The WhatsApp message contract: `buildMessage` and `SECTOR_AR`. |
 
@@ -42,6 +42,10 @@ The only build step is the 3D chunk, which is committed already built.
 - `constantsVersion`.
 
 The same object, wrapped as `{v, project, ui}`, is kept in sessionStorage under `elb_planner_state`. That is how a language switch, a refresh or a back-navigation keeps the plan.
+
+It is also autosaved to localStorage under `elb_planner_saved` (`{v: 1, savedAt, project, ui}`, without the uploaded image if space runs out). A new tab with no session state offers "Continue your project / Start new"; nothing is overwritten while that card is open. Every storage call is wrapped, so the planner works with storage blocked.
+
+The project can also travel as a **project code**: `ELP1.` + base64 of the project JSON without the image (`window.__planner.code()`), copied with the Copy button and pasted back from step 1. Undo/redo keeps up to 80 snapshots, taken at the end of each gesture.
 
 The interface language is stored in localStorage under `elb_lang`. A `?lang=ar|en` parameter overrides it.
 
@@ -59,6 +63,10 @@ The interface language is stored in localStorage under `elb_lang`. A `?lang=ar|e
 5. **Multi-floor plans.** Today floors multiply one plan. A future version could hold `plans[]`, which needs schema v2 and a migration.
 6. **PDF plans.** Rejected on purpose for now, to avoid a large PDF library. pdf.js could be added later as another lazy chunk.
 7. **Constants approval.** When the team approves values, edit `constants.js`, change `CONSTANTS_VERSION`, and update the expected numbers in `verify-build.cjs`.
+
+## Private preview build
+
+`b2b-study/preview-build.mjs` makes a self-contained copy for a sandboxed viewer: no Google tag, a no-op CRM sender, relative links, language as a plain `#ar`/`#en` hash, `window.ELB_PREVIEW = true` (hides file download and print, shows Copy code), the ES modules joined into one classic script, and classic copies of the 3D chunks (`window.__elb3d` / `window.__elb2d`). Change the source and rebuild; never edit the copy.
 
 ## 3D chunk
 

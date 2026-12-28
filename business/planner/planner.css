@@ -307,4 +307,57 @@ body[data-step="6"] #btnNext{visibility:hidden}
   .r-plan,.tbl tr{break-inside:avoid}
   .r-meta div,.r-disc,.tbl th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
-@media(prefers-reduced-motion:reduce){.btn,.meter i,.side{transition:none}}
+
+/* متابعة المشروع المحفوظ */
+.resume{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:#111;color:#fff;border-radius:var(--r);padding:14px 16px;margin:0 0 16px;box-shadow:0 10px 30px #0002;animation:rise .35s ease both}
+.resume-ico{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--o);color:#111}
+.resume-ico svg{width:24px;height:24px}
+.resume-txt{flex:1 1 260px;display:flex;flex-direction:column;line-height:1.45}
+.resume-txt span{color:#d6d6d6;font-size:14px}
+.resume-acts{display:flex;flex-wrap:wrap;gap:8px}
+.resume .btn.ghost{background:transparent;color:#fff;border-color:#ffffff59}
+
+/* نصيحة قصيرة */
+.tip{font-size:13.5px;line-height:1.5;background:var(--os);border:1px solid #F48C2C55;border-radius:10px;padding:8px 10px;margin:10px 0 0;color:#4f2700}
+
+/* التراجع والإعادة على المخطط */
+.hist{position:absolute;bottom:10px;left:10px;display:flex;gap:6px}
+.hist button{width:46px;height:46px;border-radius:12px;border:1px solid #bdbdbd;background:#fffffff2;cursor:pointer;display:grid;place-items:center;color:#111}
+.hist button svg{width:20px;height:20px}
+.hist button:disabled{opacity:.4;cursor:default}
+body[data-step="3"] .hist{bottom:10px}
+@media(max-width:900px){.hist{bottom:8px;left:8px}}
+
+/* تحريك الغرف وتغيير مقاسها */
+body[data-step="2"]:not(.tool-room):not(.tool-door) #plan .room-sel{cursor:move}
+#plan .rh{cursor:nwse-resize}
+#plan [data-rh=ne],#plan [data-rh=sw]{cursor:nesw-resize}
+#plan [data-cam]{cursor:grab}
+
+/* حركة خفيفة: ظهور الخطوات، وظهور الكاميرا، وانفتاح مخروط التغطية */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(.2)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes sweep{from{transform:scale(.05);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+/* opacity only: a transform on .step would re-anchor the fixed mobile tool sheet to the step while it runs */
+.step.on{animation:fade .28s ease both}
+#plan .pop{transform-box:view-box;animation:pop .45s cubic-bezier(.3,1.5,.5,1) both}
+#plan .sweep{transform-box:view-box;animation:sweep .7s cubic-bezier(.2,.8,.2,1) both}
+.kpi{animation:rise .35s ease both}
+.kpi:nth-child(2){animation-delay:.05s}.kpi:nth-child(3){animation-delay:.1s}.kpi:nth-child(4){animation-delay:.15s}
+
+/* النافذة داخل الصفحة */
+.dlg-back{position:fixed;inset:0;z-index:90;background:#0009;display:grid;place-items:center;padding:16px}
+.dlg{background:#fff;border-radius:16px;padding:20px;width:min(520px,100%);box-shadow:0 20px 60px #0006;animation:rise .2s ease both}
+.dlg h2{font-size:20px;margin:0 0 6px}
+.dlg textarea{width:100%;min-height:110px;border:1px solid #9e9e9e;border-radius:10px;padding:10px;font:13px/1.45 Consolas,"Courier New",monospace;word-break:break-all;resize:vertical}
+.dlg-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.dlg-acts .btn{flex:1 1 140px}
+body.dlg-open{overflow:hidden}
+
+/* المعاينة الخاصة: لا طباعة ولا تنزيل ملفات */
+.preview-only{display:none}
+.is-preview .preview-only{display:block}
+.is-preview .no-preview{display:none!important}
+
+@media(prefers-reduced-motion:reduce){.btn,.meter i,.side{transition:none}.step.on,.resume,.dlg,.kpi,#plan .pop,#plan .sweep{animation:none!important}}

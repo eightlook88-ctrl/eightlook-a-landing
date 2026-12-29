@@ -86,9 +86,24 @@ npm i three@0.188.0 esbuild@0.25   (in any scratch folder, not in this repo)
 node business/planner/dev/build-3d.mjs <that folder>/node_modules
 ```
 
+## A1: save and share the plan (off unless a build turns it on)
+
+`window.ELB_PLANS = { api, viewBase, waSim? }` switches it on; only a build injects it (`b2b-study/a1-build/build-a1-test.mjs` for TEST). If it is missing or invalid (`readConfig` in `engine/plan-link.js`), `createPlans()` returns null and the planner is v5: same DOM, storage, message and requests (proved by `verify-a1-identical.cjs` against cbe6502).
+
+| Path | Role |
+|---|---|
+| `render/plan-svg.js` | `planMarkup` / `staticPlan`, moved out of `app.js` unchanged (byte-identical output), shared with the view page. |
+| `engine/plan-link.js` | Pure: `mintKeys` (uuid v4 projectKey + 128-bit base64url token, crypto only), `validKeys`, `snapshotOf` (parseProject-normalised, no image, no savedAt, so the same project always gives the same bytes), `resultsOf` (numbers only), `saveBody`, `readConfig`. |
+| `plans.js` | Step 6: POST `<api>/api/public/plans`, states saving / ok / failed (one automatic retry after 2 s, «إعادة المحاولة», «أرسل بدون المخطط الآن…»), WhatsApp button blocked in the capture phase while saving or failed (so no `whatsapp_click` either), 409 `already_sent`/`key_conflict` => one new pair with `parentPlanNo`. TEST only (`waSim`): the WhatsApp button opens a simulator that POSTs `<api>/api/dev/plans/wa-sim`. |
+| `p/index.html`, `p/view.js`, `p/view.css` | Read-only page `/p/?k=<token>`: GET `<api>/api/public/plans/view`, 2D (`render/plan-svg.js`), 3D (the same chunk, lazy), the frozen results, banner «تقديرية — تُعتمد بعد المعاينة», one «غير متاح» page for every failure. noindex, no-referrer, no tracking, no storage. |
+
+Keys: the pair is kept beside the project (`plan: {k, t, p?, n?}` in the session and local wrappers), never inside it, so it never reaches the project file, the `ELP1.` code, undo, or the snapshot. A pair is minted at the first save of a project; reload, a second tab that continues the saved project, double taps and retries reuse it. Start over, "start new", an opened file and a pasted code are new projects (new pair). Changing the facility or re-applying the sample layout edits the same project.
+
+Message: after a successful save only, `buildMessage({..., plan: {no, url}})` adds `رقم المخطط: EL-XXXXX` and `المخطط: <viewBase>?k=<token>` (EN `Plan no.:` / `Plan:`) right before the blank line that precedes `#CODE`. Without `plan` the text is byte-identical to v5. The CRM parser finds the token with `<host>/p/?k=`, so `viewBase` must be `<origin>/p/` on a host listed in the server's `PLANS_VIEW_HOSTS`.
+
 ## Hard rules
 
-- No external requests from planner code. The only external request on the page is the copied Google tag, the same as on `/business/`.
+- No external requests from planner code. The only external request on the page is the copied Google tag, the same as on `/business/`. A1 exception, only when `ELB_PLANS` is set: the save request to the configured API.
 - Uploaded images are read on the device with FileReader and canvas. They are never uploaded.
 - The WhatsApp line is 42 (`966539917542`). Only the events `whatsapp_click` and `call_click` are used, with the same fields as `/business/`.
 - Keep the message contract (`[منشأة]` … `– <Arabic sector>` … `#CODE` last, under 700 chars). The CRM parser depends on it.

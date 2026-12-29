@@ -11,6 +11,9 @@ import { makeTemplate, suggestCount, FACILITIES, defaultNvr, nvrInPrivacy } from
 import { autoPlace, coverageAdvice, buildModel } from './engine/autoplace.js';
 import { newProject, parseProject, serializeProject, wrapState, unwrapState, STATE_KEY } from './engine/project.js';
 import { buildMessage, SECTOR_AR } from './engine/message.js';
+import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render/plan-svg.js';
+import { createPlans } from './plans.js';
+import { snapshotOf, resultsOf, planTitle } from './engine/plan-link.js';
 
 const S = 20;                    // SVG units per metre
 const STEPS = 6;
@@ -32,6 +35,14 @@ let R = null;                                            // derived coverage (re
 let dirty = true;
 const nextId = p => p + (P.state.nextId++);
 let holdLocal = false;                                   // true while the "continue your project" card is open
+// A1 (save and share the plan): active only when a build sets window.ELB_PLANS; otherwise PLANS = null and nothing
+// below changes (same storage, same DOM, same message, same requests as v5). See plans.js.
+const PLANS = createPlans(window.ELB_PLANS, {
+  lang: () => U.lang, refresh: () => { if (U.step === 6) syncWa(); }, persist: () => saveNow(), message: () => waText(),
+  payload: () => { const rc = cov(), b = bom(); return { snapshot: snapshotOf(P, C), results: resultsOf(rc, b, countByType(P.cams, P.site.floors), P.site.days, weakNow()), title: planTitle(P.site), ref: refCode(), lang: U.lang }; }
+});
+// the plan keys travel beside the project in the session/local wrappers (never inside it): see engine/plan-link.js
+function withPlan(o) { const k = PLANS && PLANS.persisted(); if (k) o.plan = k; return o; }
 
 /* ------------------------------------------------------------------ language */
 function initialLang() {
@@ -97,13 +108,13 @@ function saveNow() {
   clearTimeout(saveTimer);
   const ui = { step: U.step, tab: U.tab, tool: U.tool, blind: U.blind };
   try {
-    sessionStorage.setItem(STATE_KEY, JSON.stringify(wrapState(P, ui)));
+    sessionStorage.setItem(STATE_KEY, JSON.stringify(withPlan(wrapState(P, ui))));
     U.imgNote = '';
   } catch (e) {
     if (P.plan.bg) {                                       // quota: keep the plan, drop the image from storage
       try {
         const p2 = JSON.parse(JSON.stringify(P)); p2.plan.bg = null;
-        sessionStorage.setItem(STATE_KEY, JSON.stringify(wrapState(p2, ui)));
+        sessionStorage.setItem(STATE_KEY, JSON.stringify(withPlan(wrapState(p2, ui))));
         U.imgNote = t('imgNotSaved');
       } catch (e2) { /* storage unavailable: the page still works in memory */ }
     }
@@ -115,7 +126,7 @@ function saveNow() {
 function meaningful(p, step) { return !!(p && (p.plan.rooms.length || p.cams.length || p.state.userEdited || step > 1)); }
 function saveLocal(ui) {
   if (holdLocal || !meaningful(P, U.step)) return;
-  const rec = p => JSON.stringify({ v: SAVED_VERSION, savedAt: new Date().toISOString(), project: p, ui });
+  const rec = p => JSON.stringify(withPlan({ v: SAVED_VERSION, savedAt: new Date().toISOString(), project: p, ui }));
   try { localStorage.setItem(SAVED_KEY, rec(P)); }
   catch (e) {
     if (!P.plan.bg) return;
@@ -130,7 +141,7 @@ function readLocal() {
     const o = JSON.parse(txt);
     if (!o || o.v !== SAVED_VERSION) return null;
     const s = unwrapState(JSON.stringify({ v: 1, project: o.project, ui: o.ui }), C);
-    return meaningful(s.project, s.ui.step) ? { project: s.project, ui: s.ui, savedAt: o.savedAt } : null;
+    return meaningful(s.project, s.ui.step) ? { project: s.project, ui: s.ui, savedAt: o.savedAt, plan: o.plan } : null;
   } catch (e) { return null; }
 }
 function restore() {
@@ -140,6 +151,7 @@ function restore() {
   try {
     const s = unwrapState(txt, C);
     P = s.project; Object.assign(U, s.ui);
+    if (PLANS) PLANS.load(JSON.parse(txt).plan);
     return true;
   } catch (e) {
     try { sessionStorage.removeItem(STATE_KEY); } catch (e2) { /* ignore */ }
@@ -247,147 +259,9 @@ const ICONS = {
 const icon = n => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>';
 
 /* ------------------------------------------------------------------ plan rendering */
-const pathOf = p => 'M' + p.map(q => (q[0] * S).toFixed(1) + ' ' + (q[1] * S).toFixed(1)).join('L') + 'Z';
-
-function planMarkup(o) {
-  const k = o.k, p = o.p, out = [], rc = cov();
-  const gw = P.plan.W * S, gh = P.plan.H * S;
-  out.push('<defs>' +
-    '<pattern id="' + p + 'g1" width="' + S + '" height="' + S + '" patternUnits="userSpaceOnUse"><path d="M' + S + ' 0H0V' + S + '" fill="none" stroke="#e9e9e9" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
-    '<pattern id="' + p + 'g5" width="' + (S * 5) + '" height="' + (S * 5) + '" patternUnits="userSpaceOnUse"><rect width="' + (S * 5) + '" height="' + (S * 5) + '" fill="url(#' + p + 'g1)"/><path d="M' + (S * 5) + ' 0H0V' + (S * 5) + '" fill="none" stroke="#d4d4d4" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
-    '<pattern id="' + p + 'x" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#E4E0DA"/><path d="M0 0V10" stroke="#A39C93" stroke-opacity=".7" stroke-width="3"/></pattern>' +
-    '<pattern id="' + p + 'h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#C8261B" fill-opacity=".10"/><path d="M0 0V8" stroke="#C8261B" stroke-opacity=".55" stroke-width="3"/></pattern>' +
-    '</defs>');
-  const bg = P.plan.bg && P.plan.bg.show ? P.plan.bg : null;
-  out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="#fbfbfb"/>');
-  if (bg) out.push('<image href="' + bg.dataUrl + '" x="0" y="0" width="' + (bg.wm * S) + '" height="' + (bg.wm * bg.ratio * S) + '" opacity="' + bg.op + '" preserveAspectRatio="none"/>');
-  out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="url(#' + p + 'g5)" fill-opacity="' + (bg ? .45 : 1) + '"/>');
-  // room floors
-  for (const r of P.plan.rooms) {
-    const selR = o.edit && U.step === 2 && U.selRoom === r.id;
-    const priv = isExcluded(r, C);
-    out.push('<rect data-room="' + r.id + '" x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="' + (selR ? '#FFF3E8' : priv ? 'url(#' + p + 'x)' : '#fff') + '" fill-opacity="' + (bg ? .35 : priv ? 1 : .94) + '"' + (priv ? ' data-excl="1"' : '') + (o.edit && U.step === 2 && selR ? ' class="room-sel"' : '') + '/>');
-  }
-  // blind spots
-  if (o.blind && P.cams.length) for (const b of rc.blind) out.push('<rect x="' + b[0] * S + '" y="' + b[1] * S + '" width="' + b[2] * S + '" height="' + b[3] * S + '" fill="url(#' + p + 'h)" pointer-events="none"/>');
-  // coverage cones
-  const sweep = o.edit && U.sweep > Date.now();
-  P.cams.forEach((c, i) => {
-    const vp = rc.vis[c.id]; if (!vp) return;
-    const isSel = o.edit && U.sel === c.id;
-    const anim = sweep ? ' class="sweep" style="transform-origin:' + (c.x * S).toFixed(1) + 'px ' + (c.y * S).toFixed(1) + 'px;animation-delay:' + Math.min(i * 70, 900) + 'ms"'
-      : (o.edit && U.pop === c.id ? ' class="sweep" style="transform-origin:' + (c.x * S).toFixed(1) + 'px ' + (c.y * S).toFixed(1) + 'px"' : '');
-    out.push('<path' + anim + ' d="' + pathOf(vp) + '" fill="#F48C2C" fill-opacity="' + (isSel ? .34 : .22) + '" stroke="#D9741A" stroke-opacity=".9" stroke-width="' + (isSel ? 2 : 1.2) + '" vector-effect="non-scaling-stroke" pointer-events="none"/>');
-  });
-  // walls (room edges minus doors)
-  out.push('<path d="' + rc.walls.map(w => 'M' + w[0] * S + ' ' + w[1] * S + 'L' + w[2] * S + ' ' + w[3] * S).join('') + '" stroke="#111" stroke-width="2.6" stroke-linecap="square" vector-effect="non-scaling-stroke" fill="none" pointer-events="none"/>');
-  // doors: swing arc + leaf
-  for (const d of P.plan.openings) {
-    const L = d.len * S, cx = d.x * S, cy = d.y * S;
-    const hx = d.o === 'h' ? cx - L / 2 : cx, hy = d.o === 'v' ? cy - L / 2 : cy;      // hinge
-    const ex = d.o === 'h' ? cx + L / 2 : cx, ey = d.o === 'v' ? cy + L / 2 : cy;      // free end
-    const lx = d.o === 'h' ? hx : hx + L, ly = d.o === 'h' ? hy + L : hy;              // open leaf tip
-    out.push('<g data-door="' + d.id + '" pointer-events="none"><path d="M' + hx + ' ' + hy + 'L' + lx + ' ' + ly + 'M' + lx + ' ' + ly + 'A' + L + ' ' + L + ' 0 0 ' + (d.o === 'h' ? 0 : 1) + ' ' + ex + ' ' + ey + '" fill="none" stroke="#A85400" stroke-width="1.4" stroke-dasharray="' + (d.len > 1.5 ? '5 4' : '0') + '" vector-effect="non-scaling-stroke"/>' +
-      '<path d="M' + hx + ' ' + hy + 'L' + ex + ' ' + ey + '" stroke="#F48C2C" stroke-width="2" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></g>');
-  }
-  // v3: doors and entrances no camera sees (step 3 and the static plans), a red ring with an exclamation mark
-  if ((o.edit ? U.step === 3 : true) && rc.doors) {
-    const rr = 9 * k;
-    for (const d of rc.doors.list) {
-      if (d.covered) continue;
-      const cx = d.x * S, cy = d.y * S, big = d.kind === 'entrance' ? 1.25 : 1;
-      out.push('<g data-door-bad="' + d.kind + '" pointer-events="none"><circle cx="' + cx + '" cy="' + cy + '" r="' + rr * big + '" fill="#C8261B" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
-        '<path d="M' + cx + ' ' + (cy - rr * .55 * big) + 'V' + (cy + rr * .12 * big) + 'M' + cx + ' ' + (cy + rr * .45 * big) + 'v.1" stroke="#fff" stroke-width="' + (2.6 * k).toFixed(2) + '" stroke-linecap="round"/></g>');
-    }
-  }
-  // room labels (one label, in the current language only); excluded rooms add a second line
-  for (const r of P.plan.rooms) {
-    const fs = 12.5 * k, txt = roomLabel(r), priv = isExcluded(r, C), sub = priv ? t('exclLabel') : '';
-    if (r.w * S < fs * Math.min(8, txt.length * 0.55 + 1) || r.h * S < fs * 1.8) continue;
-    const two = priv && r.h * S >= fs * 3.6 && r.w * S >= fs * 0.6 * Math.min(14, sub.length * 0.5 + 1);
-    const y0 = (r.y + r.h / 2) * S - (two ? fs * 0.6 : 0);
-    out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + y0 + '" font-size="' + fs.toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#4a4a4a" font-weight="700" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3.5 * k).toFixed(1) + '" direction="' + I18N[U.lang].dir + '">' + esc(txt) + '</text>');
-    if (two) out.push('<text data-excl-label="1" x="' + (r.x + r.w / 2) * S + '" y="' + (y0 + fs * 1.3) + '" font-size="' + (fs * 0.82).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#5c4a3a" font-weight="800" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3.2 * k).toFixed(1) + '" direction="' + I18N[U.lang].dir + '">' + esc(sub) + '</text>');
-  }
-  // DORI rings for the selected camera
-  if (o.edit && U.sel) {
-    const sc = camById(U.sel);
-    if (sc && rc.vis[sc.id]) {
-      out.push('<clipPath id="' + p + 'cv"><path d="' + pathOf(rc.vis[sc.id]) + '"/></clipPath>');
-      for (const ppm of [C.DORI_PPM.r, C.DORI_PPM.i]) {
-        const d = doriDist(sc, ppm, C);
-        if (d >= sc.range || d < 0.5) continue;
-        const a1 = rad(sc.dir - sc.fov / 2), a2 = rad(sc.dir + sc.fov / 2), Rr = d * S;
-        const arc = sc.fov >= 360 ? '<circle cx="' + sc.x * S + '" cy="' + sc.y * S + '" r="' + Rr + '"'
-          : '<path d="M' + (sc.x * S + Math.cos(a1) * Rr) + ' ' + (sc.y * S + Math.sin(a1) * Rr) + 'A' + Rr + ' ' + Rr + ' 0 ' + (sc.fov > 180 ? 1 : 0) + ' 1 ' + (sc.x * S + Math.cos(a2) * Rr) + ' ' + (sc.y * S + Math.sin(a2) * Rr) + '"';
-        out.push(arc + ' fill="none" clip-path="url(#' + p + 'cv)" stroke="#111" stroke-opacity=".55" stroke-dasharray="4 4" stroke-width="1.2" vector-effect="non-scaling-stroke" pointer-events="none"/>');
-      }
-    }
-  }
-  // v4: at step 2 (rooms) the recorder and the cameras are dimmed and take no pointer input, so they never cover a
-  // room's corner handles (those are drawn last, on top); step 3 and the static plans are unchanged
-  const roomEdit = o.edit && U.step === 2, quiet = roomEdit ? ' pointer-events="none" opacity=".45" data-quiet="1"' : '';
-  // recorder
-  const ns = 13 * k;
-  out.push('<g data-nvr="1"' + quiet + ' transform="translate(' + P.nvr.x * S + ' ' + P.nvr.y * S + ')">' +
-    (o.edit && !roomEdit ? '<circle r="' + (24 * k) + '" fill="transparent"/>' : '') +
-    '<rect x="' + (-ns * 1.3) + '" y="' + (-ns * .75) + '" width="' + (ns * 2.6) + '" height="' + (ns * 1.5) + '" rx="' + (3 * k) + '" fill="#111" stroke="#F48C2C" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
-    '<text y="' + (ns * .05) + '" font-size="' + (ns * .72).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#FFA24D" font-weight="800" font-family="Segoe UI,Arial,sans-serif">NVR</text></g>');
-  // cameras
-  P.cams.forEach((c, i) => {
-    const r = 11 * k, cx = c.x * S, cy = c.y * S, isSel = o.edit && U.sel === c.id, a = rad(c.dir);
-    let g = '<g data-cam="' + c.id + '"' + quiet + (o.edit && U.pop === c.id ? ' class="pop" style="transform-origin:' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px"' : '') + '>';
-    if (o.edit && !roomEdit) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * (coarse ? 2.4 : 2)) + '" fill="transparent"/>';
-    if (isSel) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 1.6) + '" fill="none" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/>';
-    if (c.fov < 360) g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * r * 1.9) + '" y2="' + (cy + Math.sin(a) * r * 1.9) + '" stroke="#111" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
-    const dark = c.type === 'ptz';
-    g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + (dark ? '#111' : '#F48C2C') + '" stroke="' + (dark ? '#F48C2C' : '#111') + '" stroke-width="2" vector-effect="non-scaling-stroke"' + (c.type === 'fisheye' ? ' stroke-dasharray="3 2"' : '') + '/>';
-    g += '<text x="' + cx + '" y="' + (cy + r * .06) + '" font-size="' + (r * 1.05).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="' + (dark ? '#FFA24D' : '#111') + '" font-weight="800" font-family="Segoe UI,Arial,sans-serif" pointer-events="none">' + (i + 1) + '</text></g>';
-    out.push(g);
-  });
-  // handles for the selected camera
-  if (o.edit && U.step === 3 && U.sel) {
-    const c = camById(U.sel);
-    if (c) {
-      const hr = 9 * k * (coarse ? 1.25 : 1), hit = hr * (coarse ? 2.6 : 2.2), ad = rad(c.fov >= 360 ? 0 : c.dir), cxs = c.x * S, cys = c.y * S;
-      const rx = cxs + Math.cos(ad) * c.range * S, ry = cys + Math.sin(ad) * c.range * S;
-      out.push('<line x1="' + cxs + '" y1="' + cys + '" x2="' + rx + '" y2="' + ry + '" stroke="#111" stroke-opacity=".45" stroke-dasharray="5 4" stroke-width="1.2" vector-effect="non-scaling-stroke" pointer-events="none"/>');
-      out.push('<g data-h="range"><circle cx="' + rx + '" cy="' + ry + '" r="' + hit + '" fill="transparent"/><rect x="' + (rx - hr * .75) + '" y="' + (ry - hr * .75) + '" width="' + hr * 1.5 + '" height="' + hr * 1.5 + '" fill="#111" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/></g>');
-      if (c.fov < 360) {
-        const dd = (coarse ? 64 : 56) * k, hx = cxs + Math.cos(ad) * dd, hy = cys + Math.sin(ad) * dd;
-        out.push('<g data-h="dir"><circle cx="' + hx + '" cy="' + hy + '" r="' + hit + '" fill="transparent"/><circle cx="' + hx + '" cy="' + hy + '" r="' + hr + '" fill="#F48C2C" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/></g>');
-        const af = rad(c.dir + c.fov / 2), fd = (coarse ? 108 : 96) * k;
-        const fx = cxs + Math.cos(af) * fd, fy = cys + Math.sin(af) * fd;
-        out.push('<g data-h="fov"><circle cx="' + fx + '" cy="' + fy + '" r="' + hit + '" fill="transparent"/><circle cx="' + fx + '" cy="' + fy + '" r="' + hr * .85 + '" fill="#fff" stroke="#D9741A" stroke-width="3" vector-effect="non-scaling-stroke"/></g>');
-      }
-    }
-  }
-  // selected room (step 2): outline and corner handles, drawn above the cameras and the recorder
-  if (o.edit && U.step === 2 && U.selRoom) {
-    const r = roomById(U.selRoom);
-    if (r) {
-      out.push('<rect x="' + r.x * S + '" y="' + r.y * S + '" width="' + r.w * S + '" height="' + r.h * S + '" fill="none" stroke="#D9741A" stroke-width="3" stroke-dasharray="8 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
-      if (drawTool() === 'select') {
-        // v4: the touch target never reaches past half the room's shorter side, so on a narrow room (a 1.5 m
-        // corridor on a phone) one corner's target no longer covers the next corner's handle
-        const hr = 7 * k * (coarse ? 1.3 : 1), hit = Math.max(hr * 1.2, Math.min(hr * (coarse ? 3 : 2.4), Math.min(r.w, r.h) * S * 0.5));
-        for (const [hn, hx, hy] of [['nw', r.x, r.y], ['ne', r.x + r.w, r.y], ['sw', r.x, r.y + r.h], ['se', r.x + r.w, r.y + r.h]]) {
-          out.push('<g data-rh="' + hn + '" class="rh"><circle cx="' + hx * S + '" cy="' + hy * S + '" r="' + hit + '" fill="transparent"/><rect x="' + (hx * S - hr) + '" y="' + (hy * S - hr) + '" width="' + hr * 2 + '" height="' + hr * 2 + '" rx="' + hr * .3 + '" fill="#fff" stroke="#D9741A" stroke-width="2.5" vector-effect="non-scaling-stroke"/></g>');
-        }
-        if (drag && (drag.kind === 'rmove' || drag.kind === 'rsize')) {
-          out.push('<text x="' + (r.x + r.w / 2) * S + '" y="' + (r.y * S - 10 * k) + '" font-size="' + (12.5 * k).toFixed(1) + '" text-anchor="middle" fill="#9A4D00" font-weight="800" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3 * k).toFixed(1) + '">' + fmt(r.w, 1) + ' × ' + fmt(r.h, 1) + ' ' + t('u_m') + '</text>');
-        }
-      }
-    }
-  }
-  // draft room while drawing
-  if (o.edit && drag && drag.kind === 'draw') {
-    const dx = Math.min(drag.x0, drag.x1), dy = Math.min(drag.y0, drag.y1), dw = Math.abs(drag.x1 - drag.x0), dh = Math.abs(drag.y1 - drag.y0);
-    out.push('<rect x="' + dx * S + '" y="' + dy * S + '" width="' + dw * S + '" height="' + dh * S + '" fill="#F48C2C" fill-opacity=".12" stroke="#D9741A" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" pointer-events="none"/>');
-    out.push('<text x="' + (dx + dw / 2) * S + '" y="' + (dy + dh / 2) * S + '" font-size="' + (13 * k).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#9A4D00" font-weight="800" pointer-events="none">' + fmt(dw, 1) + ' × ' + fmt(dh, 1) + ' ' + t('u_m') + '</text>');
-  }
-  return out.join('');
-}
+// v-A1: the drawing moved to render/plan-svg.js (shared with the read-only plan page); same output.
+function planCtx() { return { P, U, rc: cov(), t, dir: I18N[U.lang].dir, C, coarse, drag, tool: drawTool() }; }
+function planMarkup(o) { return planMarkupOf(planCtx(), o); }
 
 function stageRect() { return svg.getBoundingClientRect(); }
 function fitView() {
@@ -412,10 +286,7 @@ function drawPlan() {
   svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
   svg.innerHTML = planMarkup({ k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3 });
 }
-function staticPlan(widthPx, p) {
-  const vw = (P.plan.W + 2) * S, vh = (P.plan.H + 2) * S;
-  return '<svg viewBox="' + (-S) + ' ' + (-S) + ' ' + vw + ' ' + vh + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(t('rPlan')) + '">' + planMarkup({ k: vw / widthPx, p, edit: false, blind: true }) + '</svg>';
-}
+function staticPlan(widthPx, p) { return staticPlanOf(planCtx(), widthPx, p); }
 
 let rafId = 0;
 function scheduleRender() { if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; renderWork(); }); }
@@ -1199,7 +1070,8 @@ function waText() {
   const rc = cov(), b = bom();
   return buildMessage({
     lang: U.lang, fac: P.site.fac, area: P.site.area, floors: P.site.floors, days: P.site.days,
-    total: b.total, byType: countByType(P.cams, P.site.floors), tb: b.storage.tbH, coverage: rc.cov, ref: refCode(), weak: weakNow()
+    total: b.total, byType: countByType(P.cams, P.site.floors), tb: b.storage.tbH, coverage: rc.cov, ref: refCode(), weak: weakNow(),
+    plan: PLANS ? PLANS.messagePlan() : undefined
   });
 }
 function syncWa() {
@@ -1222,12 +1094,14 @@ function summaryPairs(b) {
     [t('eq_nvr'), b.nvrN + ' × ' + b.ch + ' ' + t('u_ch')]
   ];
 }
-function renderSend() {
+function renderSend(langOnly) {
   const b = bom();
   $('quoteSnap').innerHTML = staticPlan(520, 'q');
   paintWeakNotes();
   $('quoteSum').innerHTML = summaryPairs(b).map(p => '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>').join('');
+  if (PLANS) PLANS.step6(!langOnly);                        // A1: save the plan (or keep the saved one); see plans.js
   syncWa();
+  if (PLANS) PLANS.paint();
 }
 
 /* ------------------------------------------------------------------ report (print) */
@@ -1307,6 +1181,7 @@ $('btnSave5').addEventListener('click', saveFile);
 $('btnSave6').addEventListener('click', saveFile);
 function loadProject(p, msgKey) {
   P = p;
+  if (PLANS) PLANS.reset();                                  // A1: an opened file or pasted code is a new project
   U.sel = null; U.selRoom = null; U.view = null; dirty = true; saveNow(); resetHistory();
   syncInputs(); buildFacs(); updateStep1(); syncSector();
   toast(t(msgKey || 'projectOpened') + (nvrInPrivacy(P.plan, P.nvr, C) ? ' ' + t('nvrInPrivacy') : ''));   // v4: warn, never change a loaded file
@@ -1370,6 +1245,7 @@ document.querySelectorAll('[data-pastecode]').forEach(b => b.addEventListener('c
 }));
 function startNew() {
   P = newProject(C); U.sel = null; U.selRoom = null; U.view = null; U.step = 1; dirty = true;
+  if (PLANS) PLANS.reset();                                  // A1: a new project gets a new projectKey + token
   holdLocal = false; saveNow(); resetHistory();
   try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* ignore */ }
   syncInputs(); buildFacs(); updateStep1(); syncSector(); refreshStep();
@@ -1392,6 +1268,7 @@ function offerResume(saved) {
   $('btnResume').onclick = () => {
     $('resume').hidden = true; holdLocal = false; pendingResume = null;
     P = saved.project; Object.assign(U, saved.ui, { sel: null, selRoom: null, view: null });
+    if (PLANS) PLANS.load(saved.plan);                       // A1: the same project keeps its keys (second tab, later visit)
     dirty = true; resetHistory(); syncInputs(); buildFacs(); updateStep1(); syncSector(); setTab(U.tab); refreshStep(); saveNow();
     toast(t('restored') + (nvrInPrivacy(P.plan, P.nvr, C) ? ' ' + t('nvrInPrivacy') : ''));
   };
@@ -1438,7 +1315,7 @@ function refreshStep(langOnly) {
   if (n === 4) open3D(); else if (v3) v3.pause();
   if (n === 4 && v3 && langOnly) v3.update(sceneData());
   if (n === 5) renderResults();
-  if (n === 6) renderSend();
+  if (n === 6) renderSend(langOnly);
 }
 $('btnBack').addEventListener('click', () => go(U.step - 1));
 $('btnNext').addEventListener('click', () => go(U.step + 1));
@@ -1497,3 +1374,4 @@ window.__planner = {
   weak: () => weakNow(), advice: () => advice(),
   undo, redo, history: () => ({ past: HIST.past.length, future: HIST.future.length }), code: () => projectCode(), preview: PREVIEW
 };
+if (PLANS) window.__planner.plans = () => PLANS.debug();

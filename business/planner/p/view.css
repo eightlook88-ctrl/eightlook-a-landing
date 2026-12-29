@@ -1,0 +1,41 @@
+/* A1 read-only plan page. Same colours as the planner; no web fonts, no external resources. */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:16px/1.65 system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:#F6F4F1;color:#111}
+.vwrap{max-width:980px;margin:0 auto;padding:0 16px}
+.vbar{background:#111;color:#fff}
+.vbar .vwrap{display:flex;align-items:center;justify-content:space-between;min-height:56px;gap:12px}
+.vbrand{display:flex;align-items:center;gap:10px;font-size:17px}
+.vbrand img{border-radius:8px;background:#fff}
+.vlang{font:inherit;font-size:14px;background:transparent;color:#fff;border:1px solid #ffffff66;border-radius:999px;padding:5px 14px;cursor:pointer;min-height:36px}
+.vlang:focus-visible,.vtabs button:focus-visible{outline:3px solid #F48C2C;outline-offset:2px}
+main{padding-top:14px;padding-bottom:28px}
+.vload{color:#666}
+.vhead h1{margin:0 0 2px;font-size:24px;line-height:1.35}
+.vkick{margin:0;color:#9A4D00;font-weight:700;font-size:13.5px}
+.vmeta{margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px 18px;color:#444;font-size:14.5px}
+.vest{background:#FFF4E5;border:1px solid #F5C58C;border-radius:12px;padding:10px 12px;margin:0 0 12px;display:flex;flex-direction:column;gap:2px}
+.vest b{color:#8A4300}
+.vest span{font-size:14px;color:#5a4630}
+.vtabs{display:flex;gap:8px;margin:0 0 10px}
+.vtabs button{font:inherit;font-weight:700;border:1px solid #ccc;background:#fff;color:#111;border-radius:999px;padding:6px 16px;min-height:40px;cursor:pointer}
+.vtabs button[aria-selected=true]{background:#111;color:#fff;border-color:#111}
+.vplan{background:#fff;border:1px solid #e3e3e3;border-radius:14px;padding:8px}
+.vplan svg{display:block;width:100%;height:auto;max-height:72vh}
+.vscene-wrap{position:relative;background:#1a1a1a;border-radius:14px;overflow:hidden}
+.vscene{height:min(62vh,520px);min-height:300px}
+.vmsg{position:absolute;inset-inline:0;bottom:8px;margin:0;text-align:center;color:#ddd;font-size:13.5px}
+.vlegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;color:#444;margin:10px 2px 6px}
+.vlegend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-inline-end:6px;border:1px solid #0002}
+.vsum{background:#fff;border:1px solid #e3e3e3;border-radius:14px;padding:12px 14px;margin-top:12px}
+.vsum h2{margin:0 0 6px;font-size:18px}
+.vsum dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+.vsum dt{color:#555}
+.vsum dd{margin:0;font-weight:700}
+.vnote{font-size:13.5px;color:#555;margin:10px 2px 0}
+.vna{background:#fff;border:1px solid #e3e3e3;border-radius:14px;padding:22px 18px;margin-top:24px;text-align:center}
+.vna h1{margin:0 0 4px;font-size:22px}
+.vna h2{margin:18px 0 4px;font-size:18px}
+.vna p{margin:0;color:#555}
+[hidden]{display:none!important}
+@media (max-width:600px){.vhead h1{font-size:20px}.vsum dl{grid-template-columns:1fr}.vsum dd{margin-bottom:6px}.vscene{height:56vh}}

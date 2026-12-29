@@ -23,6 +23,8 @@ const W = {
     keep: (d, tb) => 'الحفظ: ' + d + ' يوم · التخزين: ' + tb + ' تيرابايت',
     cov: c => 'التغطية التقديرية: ' + c + '%',
     weak: ' (غير مكتملة)',
+    planNo: n => 'رقم المخطط: ' + n,
+    planUrl: u => 'المخطط: ' + u,
     sep: '، ',
     type: { dome: 'قبّة', bullet: 'أسطوانية', ptz: 'متحركة PTZ', fisheye: 'بانورامية 360°' }
   },
@@ -34,6 +36,8 @@ const W = {
     keep: (d, tb) => 'Retention: ' + d + ' days · Storage: ' + tb + ' TB',
     cov: c => 'Estimated coverage: ' + c + '%',
     weak: ' (incomplete)',
+    planNo: n => 'Plan no.: ' + n,
+    planUrl: u => 'Plan: ' + u,
     sep: ', ',
     type: { dome: 'dome', bullet: 'bullet', ptz: 'PTZ', fisheye: 'fisheye 360°' }
   }
@@ -44,6 +48,9 @@ const TYPE_ORDER = ['dome', 'bullet', 'ptz', 'fisheye'];
  * @param {{lang:'ar'|'en', fac:string, area:number, floors:number, days:number, total:number,
  *          byType:Object<string,number>, tb:number, coverage:number, ref:string, weak?:boolean}} m
  *   weak = coverage is incomplete (see C.WEAK): the coverage line says so; nothing else changes.
+ *   plan (A1, optional) = {no:'EL-XXXXX', url:'<viewBase>?k=<token>'}, given ONLY after the plan was saved: two lines
+ *   ("رقم المخطط: …" / "المخطط: …", EN "Plan no.: …" / "Plan: …") go right before the blank line that precedes #CODE.
+ *   Without plan the text is byte-identical to v5.
  */
 export function buildMessage(m) {
   const w = W[m.lang] || W.ar;
@@ -58,6 +65,7 @@ export function buildMessage(m) {
     w.keep(m.days, (Math.round(m.tb * 10) / 10).toFixed(1)),
     w.cov(Math.round(m.coverage * 100)) + (m.weak ? w.weak : '')
   ].map(clean);
+  if (m.plan && m.plan.no && m.plan.url) lines.push(clean(w.planNo(m.plan.no)), clean(w.planUrl(m.plan.url)));
   const ref = /^[A-HJ-NP-Z2-9]{5}$/.test(m.ref || '') ? m.ref : '';
   let text = lines.join('\n') + (ref ? '\n\n#' + ref : '');
   if (text.length > MESSAGE_MAX) {          // defensive: drop the type list first

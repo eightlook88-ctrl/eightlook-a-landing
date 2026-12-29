@@ -81,7 +81,7 @@ export function createPlans(rawCfg, hooks) {
   const L = () => TXT[hooks.lang() === 'en' ? 'en' : 'ar'];
   let keys = null;                  // {k, t, p?, n?}
   let status = 'idle';              // idle | saving | ok | failed
-  let planNo = null, lastOk = null, inflight = null, without = false, seq = 0, retryTimer = 0;
+  let planNo = null, lastOk = null, inflight = null, without = false, seq = 0, retryTimer = 0, curCtl = null;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -123,7 +123,8 @@ export function createPlans(rawCfg, hooks) {
   }
 
   async function post(body) {
-    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (curCtl) curCtl.abort();                                // a newer save replaces an older one still in flight
+    const ctl = curCtl = typeof AbortController === 'function' ? new AbortController() : null;
     const tm = setTimeout(() => { if (ctl) ctl.abort(); }, TIMEOUT_MS);
     try {
       const r = await fetch(cfg.api + '/api/public/plans', {
@@ -133,7 +134,7 @@ export function createPlans(rawCfg, hooks) {
       let j = null; try { j = await r.json(); } catch (e) { j = null; }
       return { status: r.status, json: j };
     } catch (e) { return { status: 0, json: null }; }
-    finally { clearTimeout(tm); }
+    finally { clearTimeout(tm); if (curCtl === ctl) curCtl = null; }
   }
 
   /** One save series: attempt, then (auto) one retry after RETRY_MS; 409 already_sent/key_conflict => new keys, once. */
@@ -221,7 +222,7 @@ export function createPlans(rawCfg, hooks) {
   return {
     config: cfg,
     /** Keys restored from the planner's saved wrapper (session or local), or none. */
-    load(o) { clearTimeout(retryTimer); seq++; keys = validKeys(o); status = 'idle'; planNo = null; lastOk = null; inflight = null; without = false; },
+    load(o) { clearTimeout(retryTimer); seq++; if (curCtl) curCtl.abort(); keys = validKeys(o); status = 'idle'; planNo = null; lastOk = null; inflight = null; without = false; },
     /** New project (start over, "start new", opened file or pasted code): the next save mints a new pair. */
     reset() { this.load(null); },
     /** What app.js stores beside the project (undefined = nothing). */

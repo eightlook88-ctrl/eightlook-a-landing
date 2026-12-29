@@ -113,7 +113,7 @@ function render() {
     (priv ? '<span><i style="background:repeating-linear-gradient(45deg,#8d8780 0 3px,#d9d5cf 3px 6px)"></i>' + esc(t('exclLegend')) + '</span>' : '') + '</div>' +
     '<section class="vsum"><h2>' + esc(L.sum) + '</h2><dl id="vSum">' + summaryRows().map(p => '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>').join('') + '</dl></section>' +
     '<p class="vnote">' + esc(L.roNote) + '</p><p class="vnote">' + esc(t('disclaimer')) + ' ' + esc(L.from) + '</p>';
-  $('vTitle').textContent = typeof D.title === 'string' && D.title.trim() ? D.title.trim().slice(0, 120) : t('fac_' + P.site.fac);
+  $('vTitle').textContent = t('fac_' + P.site.fac) + ' · ' + fmt(P.site.area) + ' ' + t('u_m2');   // in the page language (the stored title is the Arabic CRM label)
   document.body.setAttribute('data-view', 'plan');
   v3 = null; v3loading = null; gen++;
   if (mode === '3d') open3D();

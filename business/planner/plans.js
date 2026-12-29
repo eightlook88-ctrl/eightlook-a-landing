@@ -13,6 +13,7 @@ import { mintKeys, validKeys, contentKey, saveBody, readConfig, viewUrl, PLAN_NO
 const RETRY_MS = 2000, TIMEOUT_MS = 12000;
 const TXT = {
   ar: {
+    notice: 'عند الوصول إلى خطوة الإرسال نحفظ نسخة من مخططك (بلا صور ولا بيانات شخصية) لدى نظرة ثمانية ليراه فريقنا عبر رابط خاص؛ لا يُرسل شيء إلا عندما تضغط زر واتساب.',
     saving: 'نحفظ مخططك…',
     ok: n => 'حُفظ مخططك · رقم المخطط ' + n,
     okHelp: 'يُضاف رقم المخطط ورابطه إلى رسالتك، ليفتحه فريقنا كما صممته.',
@@ -35,6 +36,7 @@ const TXT = {
     simDone: 'وصلت إلى TEST:'
   },
   en: {
+    notice: 'When you reach the send step we save a copy of your plan (no images, no personal data) with EightLook so our team can see it through a private link; nothing is sent until you tap the WhatsApp button.',
     saving: 'Saving your plan…',
     ok: n => 'Your plan is saved · Plan no. ' + n,
     okHelp: 'The plan number and its link are added to your message, so our team opens the plan as you designed it.',
@@ -59,7 +61,7 @@ const TXT = {
 };
 const CSS = '.pl-save{border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14.5px;line-height:1.6;border:1px solid #d9d9d9;background:#f6f6f6}' +
   '.pl-save[data-state=ok]{background:#EAF6EC;border-color:#9fd1a8;color:#14532d}.pl-save[data-state=failed]{background:#FDECEA;border-color:#f0a9a2;color:#7f1d16}' +
-  '.pl-save p{margin:0}.pl-save .pl-help{font-size:13px;opacity:.9;margin-top:2px}.pl-save .pl-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}' +
+  '.pl-save .pl-note{font-size:12.5px;opacity:.85;margin-top:6px;border-top:1px solid #0001;padding-top:6px}.pl-save p{margin:0}.pl-save .pl-help{font-size:13px;opacity:.9;margin-top:2px}.pl-save .pl-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}' +
   '.pl-save label{display:flex;gap:6px;align-items:flex-start;font-size:13.5px;cursor:pointer}.pl-save input{margin-top:4px;width:18px;height:18px}' +
   '.pl-spin{display:inline-block;width:14px;height:14px;border:2px solid #999;border-top-color:transparent;border-radius:50%;vertical-align:-2px;margin-inline-end:6px;animation:plspin .8s linear infinite}' +
   '@keyframes plspin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.pl-spin{animation:none}}' +
@@ -117,6 +119,7 @@ export function createPlans(rawCfg, hooks) {
         '<div class="pl-acts"><button type="button" class="btn ghost sm" id="plRetry">' + esc(T.retry) + '</button>' +
         '<label><input type="checkbox" id="plWithout"' + (without ? ' checked' : '') + '><span>' + esc(T.without) + '</span></label></div>';
     } else box.innerHTML = '';
+    if (status !== 'idle') box.insertAdjacentHTML('beforeend', '<p class="pl-note" id="plNote">' + esc(T.notice) + '</p>');
     const on = canSend();
     wa.classList.toggle('pl-off', !on);
     if (on) wa.removeAttribute('aria-disabled'); else { wa.setAttribute('aria-disabled', 'true'); wa.removeAttribute('href'); }
@@ -236,6 +239,8 @@ export function createPlans(rawCfg, hooks) {
       save(true);
     },
     paint,
+    /** The intro privacy line says the plan is saved at step 6 (replaces the v5 «nothing is sent…» text). */
+    texts() { const el = document.querySelector('[data-i18n="privacy"]'); if (el) el.textContent = L().notice; paint(); },
     /** Plan lines for the message, only after a successful save. */
     messagePlan() { return status === 'ok' && keys && planNo ? { no: planNo, url: viewUrl(cfg.viewBase, keys.t) } : null; },
     debug() { return { status, planNo, projectKey: keys && keys.k, parent: keys && keys.p || null, without }; }

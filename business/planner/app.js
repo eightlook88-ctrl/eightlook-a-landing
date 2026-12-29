@@ -98,6 +98,7 @@ function applyI18n() {
   buildFacs(); buildPalette(); buildTypeSel(); buildResSel();
   updateStep1(); updateToolHelp(); updatePending(); updateSheet(); updateGrip();
   if (pendingResume && !$('resume').hidden) offerResume(pendingResume);
+  if (PLANS) PLANS.texts();                                  // A1: the honest privacy notice (the plan is saved at step 6)
   refreshStep(true);
 }
 

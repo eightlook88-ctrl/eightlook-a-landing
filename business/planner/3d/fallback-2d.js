@@ -1,6 +1,7 @@
 /* EightLook Smart Planner: simplified perspective for devices WITHOUT WebGL (no libraries).
  * Same API as planner-3d.min.js: mount(container, data) -> { update, setSpin, reset, top, pause, resume, dispose }.
- * Drag to rotate, vertical drag to tilt. Loaded only when the 3D step opens and WebGL is missing. */
+ * Drag to rotate, vertical drag to tilt. Loaded only when the 3D step opens and WebGL is missing.
+ * A1 outdoor: data.apron (m, 0 = none) draws the outdoor band; outdoor cameras (cams[i].out) are blue. */
 export function mount(container, data) {
   const cvs = document.createElement('canvas');
   cvs.style.touchAction = 'none';
@@ -18,8 +19,8 @@ export function mount(container, data) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch);
     const cx0 = d.W / 2, cy0 = d.H / 2, cy = Math.cos(rad(yaw)), sy = Math.sin(rad(yaw)), stt = Math.sin(rad(tilt)), ct = Math.cos(rad(tilt));
     const P = (x, y, z) => { const dx = x - cx0, dy = y - cy0, rx = dx * cy - dy * sy, ry = dx * sy + dy * cy; return { x: rx, y: ry * stt - z * ct, d: ry }; };
-    const bx = [Infinity, -Infinity], by = [Infinity, -Infinity];
-    for (const q of [[0, 0], [d.W, 0], [d.W, d.H], [0, d.H]]) for (const z of [0, d.wallH]) {
+    const bx = [Infinity, -Infinity], by = [Infinity, -Infinity], ap = d.apron > 0 ? d.apron : 0;
+    for (const q of [[-ap, -ap], [d.W + ap, -ap], [d.W + ap, d.H + ap], [-ap, d.H + ap]]) for (const z of [0, d.wallH]) {
       const p = P(q[0], q[1], z); bx[0] = Math.min(bx[0], p.x); bx[1] = Math.max(bx[1], p.x); by[0] = Math.min(by[0], p.y); by[1] = Math.max(by[1], p.y);
     }
     const sc = Math.min((cw * 0.88) / (bx[1] - bx[0]), (ch * 0.72) / (by[1] - by[0]));
@@ -30,6 +31,7 @@ export function mount(container, data) {
       if (fill) { g.fillStyle = fill; g.fill(); }
       if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 1; g.stroke(); }
     };
+    if (ap) poly([Q(-ap, -ap, 0), Q(d.W + ap, -ap, 0), Q(d.W + ap, d.H + ap, 0), Q(-ap, d.H + ap, 0)], '#33402f', '#9cc49566', 1);
     poly([Q(0, 0, 0), Q(d.W, 0, 0), Q(d.W, d.H, 0), Q(0, d.H, 0)], '#1a1a1a', '#ffffff22', 1);
     for (const r of d.rooms) poly([Q(r.x, r.y, 0), Q(r.x + r.w, r.y, 0), Q(r.x + r.w, r.y + r.h, 0), Q(r.x, r.y + r.h, 0)], r.priv ? '#57504a' : '#2c2c2c', '#ffffff30', 1);
     for (const r of d.rooms) {                         // v3: excluded privacy zones are tagged
@@ -41,9 +43,9 @@ export function mount(container, data) {
     if (d.cams.length) for (const b of d.blind) poly([Q(b[0], b[1], 0.01), Q(b[0] + b[2], b[1], 0.01), Q(b[0] + b[2], b[1] + b[3], 0.01), Q(b[0], b[1] + b[3], 0.01)], 'rgba(200,38,27,.30)');
     for (const c of d.cams) {
       const vp = c.vis; if (!vp) continue;
-      poly(vp.map(q => Q(q[0], q[1], 0.02)), 'rgba(244,140,44,.30)', 'rgba(244,140,44,.85)', 1.2);
+      poly(vp.map(q => Q(q[0], q[1], 0.02)), c.out ? 'rgba(59,143,224,.30)' : 'rgba(244,140,44,.30)', c.out ? 'rgba(59,143,224,.85)' : 'rgba(244,140,44,.85)', 1.2);
       const apex = Q(c.x, c.y, d.camH), ring = c.fov >= 360 ? vp : vp.slice(1);
-      g.fillStyle = 'rgba(244,140,44,.06)';
+      g.fillStyle = c.out ? 'rgba(59,143,224,.06)' : 'rgba(244,140,44,.06)';
       for (let i = 0; i < ring.length - 1; i += 2) {
         const p1 = Q(ring[i][0], ring[i][1], 0), p2 = Q(ring[i + 1][0], ring[i + 1][1], 0);
         g.beginPath(); g.moveTo(apex[0], apex[1]); g.lineTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.closePath(); g.fill();
@@ -58,8 +60,8 @@ export function mount(container, data) {
     const n0 = Q(d.nvr.x, d.nvr.y, 0), n1 = Q(d.nvr.x, d.nvr.y, 1.2);
     g.fillStyle = '#F48C2C'; g.fillRect(n1[0] - 7, n1[1] - 5, 14, 10 + (n0[1] - n1[1]));
     d.cams.map(c => ({ c, p: Q(c.x, c.y, d.camH) })).sort((a, b) => a.p[2] - b.p[2]).forEach(o => {
-      g.fillStyle = '#F48C2C'; g.strokeStyle = '#111'; g.lineWidth = 2; g.beginPath(); g.arc(o.p[0], o.p[1], 9, 0, 7); g.fill(); g.stroke();
-      g.fillStyle = '#111'; g.font = '800 10px Segoe UI, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(o.c.n), o.p[0], o.p[1] + 0.5);
+      g.fillStyle = o.c.out ? '#1F6FB2' : '#F48C2C'; g.strokeStyle = o.c.out ? '#fff' : '#111'; g.lineWidth = 2; g.beginPath(); g.arc(o.p[0], o.p[1], 9, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = o.c.out ? '#fff' : '#111'; g.font = '800 10px Segoe UI, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(o.c.n), o.p[0], o.p[1] + 0.5);
     });
   }
   function loop() { raf = 0; if (paused || !spin) return; yaw = (yaw + 0.35) % 360; draw(); raf = requestAnimationFrame(loop); }

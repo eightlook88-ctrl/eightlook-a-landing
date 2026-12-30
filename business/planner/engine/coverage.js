@@ -6,7 +6,10 @@
  * Doors and entrances: an opening with a room on one side only is a facility ENTRANCE (a door in an outside
  * wall); an opening with rooms on both sides is an inside DOOR. A door counts as seen when a camera sees the
  * point C.PLACE.doorProbeM into a non-excluded room from the middle of the opening (either side for inside doors).
- * Openings that lead only into excluded rooms are seen from the open side; openings with no open side are ignored. */
+ * Openings that lead only into excluded rooms are seen from the open side; openings with no open side are ignored.
+ * A1 (2026-12-30): outdoor cameras (cam.out === true, see outdoor.js) are left out of the figure, the blind spots, the
+ * per-room counts and the doors; only their visible polygon is returned in `vis` (for drawing). Plans without outdoor
+ * cameras give exactly the same result as before. */
 import { walls, roomAt, visPoly, sees, isExcluded } from './geometry.js';
 
 /**
@@ -50,6 +53,7 @@ export function computeCoverage(plan, C) {
   const W = walls(plan.rooms, plan.openings);
   const vis = {};
   for (const c of plan.cams) vis[c.id] = visPoly(c, W);
+  const ins = plan.cams.some(c => c.out === true) ? plan.cams.filter(c => c.out !== true) : plan.cams;   // indoor only
   let step = C.COVERAGE_GRID_M;
   while ((plan.W / step) * (plan.H / step) > C.COVERAGE_MAX_CELLS) step *= 2;
   const nx = Math.ceil(plan.W / step), ny = Math.ceil(plan.H / step);
@@ -66,7 +70,7 @@ export function computeCoverage(plan, C) {
       let seen = false;
       if (inside) {
         cells++;
-        for (let k = 0; k < plan.cams.length && !seen; k++) seen = sees(plan.cams[k], x, y, W);
+        for (let k = 0; k < ins.length && !seen; k++) seen = sees(ins[k], x, y, W);
         if (seen) covered++;
         const q = rooms[rm.id] || (rooms[rm.id] = [0, 0]); q[0]++; if (seen) q[1]++;
       }
@@ -75,5 +79,5 @@ export function computeCoverage(plan, C) {
     }
     if (run >= 0) blind.push([run * step, j * step, (nx - run) * step, step]);
   }
-  return { cov: cells ? covered / cells : 0, cells, covered, rooms, step, blind, vis, walls: W, doors: doorStatus(plan, plan.cams, C, W) };
+  return { cov: cells ? covered / cells : 0, cells, covered, rooms, step, blind, vis, walls: W, doors: doorStatus(plan, ins, C, W) };
 }

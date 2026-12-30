@@ -10,14 +10,16 @@
  *   snapshot = the project as parseProject normalises it, without the background image and without savedAt, so the
  *              same project always gives the same bytes (no false "content changed" after a reload or a second tab);
  *   results  = numbers only, frozen as the customer saw them: coverage (0..1), total, byType{dome,bullet,ptz,fisheye},
- *              storageTb (with headroom), days, nvr (count), nvrCh (channels), weak (0|1). The constants version
+ *              storageTb (with headroom), days, nvr (count), nvrCh (channels), weak (0|1), and (A1, 2026-12-30)
+ *              outCams (outdoor camera count, 0 when none) and outCov (outdoor coverage % 0..100, integer; null when
+ *              there is no outdoor camera). `coverage` and `weak` stay indoor-only. The constants version
  *              travels in snapshot.constantsVersion (and top-level constantsVersion). */
 import { parseProject, serializeProject } from './project.js';
 
 export const PLAN_NO_RE = /^EL-[A-HJ-NP-Z2-9]{5}$/;
 export const TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
 export const KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-export const ENGINE_VERSION = 'smart-planner/1 v5';
+export const ENGINE_VERSION = 'smart-planner/1 v6';                 // v6 = v5 + outdoor cameras (A1 completion)
 const SECTOR = { warehouse: 'مستودع', factory: 'مصنع', office: 'شركة / مكتب', showroom: 'معرض', restaurant: 'مطعم', clinic: 'عيادة', workshop: 'ورشة', other: 'أخرى' };
 
 const b64url = bytes => {
@@ -52,11 +54,14 @@ export function snapshotOf(P, C) {
   return s;
 }
 const r4 = v => Math.round((Number(v) || 0) * 1e4) / 1e4, r2 = v => Math.round((Number(v) || 0) * 100) / 100;
-/** Frozen results (numbers only). rc = computeCoverage(), b = calcBom(), byType = countByType(cams, floors). */
-export function resultsOf(rc, b, byType, days, weak) {
+/** Frozen results (numbers only). rc = computeCoverage(), b = calcBom(), byType = countByType(cams, floors),
+ *  outN = number of outdoor cameras, oc = computeOutdoorCoverage() (null without outdoor cameras). */
+export function resultsOf(rc, b, byType, days, weak, outN, oc) {
   const bt = {};
   for (const k of ['dome', 'bullet', 'ptz', 'fisheye']) if (byType && byType[k]) bt[k] = Number(byType[k]) || 0;
-  return { coverage: r4(rc.cov), total: Number(b.total) || 0, byType: bt, storageTb: r2(b.storage && b.storage.tbH), days: Number(days) || 0, nvr: Number(b.nvrN) || 0, nvrCh: Number(b.ch) || 0, weak: weak ? 1 : 0 };
+  const n = Math.max(0, Math.round(Number(outN) || 0));
+  return { coverage: r4(rc.cov), total: Number(b.total) || 0, byType: bt, storageTb: r2(b.storage && b.storage.tbH), days: Number(days) || 0, nvr: Number(b.nvrN) || 0, nvrCh: Number(b.ch) || 0, weak: weak ? 1 : 0,
+    outCams: n, outCov: n ? Math.max(0, Math.min(100, Math.round(Number(oc && oc.pct) || 0))) : null };
 }
 /** Arabic title for the CRM list, e.g. «مستودع · 600 م²». */
 export function planTitle(site) { return (SECTOR[site.fac] || SECTOR.other) + ' · ' + Math.round(Number(site.area) || 0) + ' م²'; }

@@ -14,6 +14,8 @@ import { buildMessage, SECTOR_AR } from './engine/message.js';
 import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render/plan-svg.js';
 import { createPlans } from './plans.js';
 import { snapshotOf, resultsOf, planTitle } from './engine/plan-link.js';
+import { autoplaceOutdoor, computeOutdoorCoverage, clampToApron, clipToApron, outwardDir, isOut, hasOut } from './engine/outdoor.js';
+import { createEdit } from './edit.js';
 
 const S = 20;                    // SVG units per metre
 const STEPS = 6;
@@ -37,10 +39,21 @@ const nextId = p => p + (P.state.nextId++);
 let holdLocal = false;                                   // true while the "continue your project" card is open
 // A1 (save and share the plan): active only when a build sets window.ELB_PLANS; otherwise PLANS = null and nothing
 // below changes (same storage, same DOM, same message, same requests as v5). See plans.js.
-const PLANS = createPlans(window.ELB_PLANS, {
-  lang: () => U.lang, refresh: () => { if (U.step === 6) syncWa(); }, persist: () => saveNow(), message: () => waText(),
-  payload: () => { const rc = cov(), b = bom(); return { snapshot: snapshotOf(P, C), results: resultsOf(rc, b, countByType(P.cams, P.site.floors), P.site.days, weakNow()), title: planTitle(P.site), ref: refCode(), lang: U.lang }; }
+// A1 completion: technician review mode (?edit=<token> + ELB_PLANS, see edit.js). While reviewing, the customer save
+// (plans.js) is never created and the customer storage keys are neither read nor written.
+const EDIT = createEdit(window.ELB_PLANS, {
+  C, t: (k, v) => t(k, v), payload: () => planPayload(),
+  load: (p, ui) => loadReview(p, ui)
 });
+const PLANS = EDIT ? null : createPlans(window.ELB_PLANS, {
+  lang: () => U.lang, refresh: () => { if (U.step === 6) syncWa(); }, persist: () => saveNow(), message: () => waText(),
+  payload: () => planPayload()
+});
+/** What a saved plan holds: the snapshot (no image) and the frozen results (A1 completion: + outCams, outCov). */
+function planPayload() {
+  const rc = cov(), b = bom();
+  return { snapshot: snapshotOf(P, C), results: resultsOf(rc, b, countByType(P.cams, P.site.floors), P.site.days, weakNow(), P.cams.filter(isOut).length, ocov()), title: planTitle(P.site), ref: refCode(), lang: U.lang };
+}
 // the plan keys travel beside the project in the session/local wrappers (never inside it): see engine/plan-link.js
 function withPlan(o) { const k = PLANS && PLANS.persisted(); if (k) o.plan = k; return o; }
 
@@ -99,6 +112,7 @@ function applyI18n() {
   updateStep1(); updateToolHelp(); updatePending(); updateSheet(); updateGrip();
   if (pendingResume && !$('resume').hidden) offerResume(pendingResume);
   if (PLANS) PLANS.texts();                                  // A1: the honest privacy notice (the plan is saved at step 6)
+  if (EDIT) EDIT.texts();                                    // A1: the review banner
   refreshStep(true);
 }
 
@@ -108,6 +122,7 @@ function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 200);
 function saveNow() {
   clearTimeout(saveTimer);
   const ui = { step: U.step, tab: U.tab, tool: U.tool, blind: U.blind };
+  if (EDIT) { EDIT.persist(P, ui); return; }                 // review mode: its own key only
   try {
     sessionStorage.setItem(STATE_KEY, JSON.stringify(withPlan(wrapState(P, ui))));
     U.imgNote = '';
@@ -135,6 +150,7 @@ function saveLocal(ui) {
   }
 }
 function readLocal() {
+  if (EDIT) return null;
   let txt = null;
   try { txt = localStorage.getItem(SAVED_KEY); } catch (e) { return null; }
   if (!txt) return null;
@@ -146,6 +162,7 @@ function readLocal() {
   } catch (e) { return null; }
 }
 function restore() {
+  if (EDIT) return false;
   let txt = null;
   try { txt = sessionStorage.getItem(STATE_KEY); } catch (e) { txt = null; }
   if (!txt) return false;
@@ -159,7 +176,7 @@ function restore() {
     return false;
   }
 }
-function changed() { dirty = true; save(); scheduleCommit(); }
+function changed() { dirty = true; save(); scheduleCommit(); if (EDIT) EDIT.changed(); }
 
 /* ------------------------------------------------------------------ undo / redo
  * Snapshots of the project as JSON, taken when an edit settles (gesture end, or 350 ms after the
@@ -206,6 +223,15 @@ function cov() {
   return R;
 }
 function bom() { return calcBom({ ...P.site, cams: P.cams, nvr: P.nvr }, C); }
+// A1: outdoor coverage (null without outdoor cameras), cached by plan geometry + outdoor cameras
+let RO = null, roKey = '';
+function ocov() {
+  if (!hasOut(P.cams)) return null;
+  const key = JSON.stringify([P.plan.W, P.plan.H, P.plan.rooms, P.plan.openings, P.cams.filter(isOut)]);
+  if (!RO || key !== roKey) { RO = computeOutdoorCoverage(P.plan, P.cams, C); roKey = key; }
+  return RO;
+}
+const indoorCams = () => (hasOut(P.cams) ? P.cams.filter(c => !isOut(c)) : P.cams);
 // v3: incomplete coverage. weakNow() is cheap (coverage + entrances, see C.WEAK); advice() runs the optimiser and
 // is cached by plan + cameras (the model by plan geometry). It is never computed during a drag.
 function weakNow() {
@@ -222,7 +248,7 @@ function advice() {
   const geo = geoKey();
   if (geo !== mdlKey) { mdl = buildModel(P.plan, P.site.fac, C, true); mdlKey = geo; }
   let k = 0;
-  ADV = coverageAdvice(P.plan, P.cams, P.site.fac, C, p => p + '_' + (k++), mdl);   // ids are replaced when applied
+  ADV = coverageAdvice(P.plan, indoorCams(), P.site.fac, C, p => p + '_' + (k++), mdl);   // ids are replaced when applied (indoor cameras only)
   advKey = key;
   return ADV;
 }
@@ -255,7 +281,8 @@ const ICONS = {
   dome: '<path d="M4 13a8 8 0 0 1 16 0Z"/><path d="M3 13h18"/><circle cx="12" cy="10" r="2.2"/>',
   bullet: '<rect x="3" y="7" width="13" height="7" rx="2"/><path d="M16 9l5-1.5v6L16 12M8 14v3H5v3"/>',
   ptz: '<path d="M8 4h8M12 4v3"/><circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="2.4"/>',
-  fisheye: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>'
+  fisheye: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>',
+  out: '<path d="M2 21h20M4 21V12l6-4 6 4v9"/><path d="M14 6.5h5.5l2-1.2v3.4l-2-1.2M16 6.5V4.5"/>'
 };
 const icon = n => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>';
 
@@ -265,9 +292,12 @@ function planCtx() { return { P, U, rc: cov(), t, dir: I18N[U.lang].dir, C, coar
 function planMarkup(o) { return planMarkupOf(planCtx(), o); }
 
 function stageRect() { return svg.getBoundingClientRect(); }
+// A1: the view shows the outdoor band when the plan has outdoor cameras or one is being placed
+const viewMargin = () => (hasOut(P.cams) || U.pending === 'out' ? C.OUTDOOR.apronM + 1 : 1);
 function fitView() {
   // margins: covbar at the top (~52 px) and zoom buttons at the bottom (~60 px)
-  const v = { x: -1 * S, y: -1 * S, w: (P.plan.W + 2) * S, h: (P.plan.H + 2) * S };
+  const m = viewMargin(); U.viewM = m;
+  const v = { x: -m * S, y: -m * S, w: (P.plan.W + 2 * m) * S, h: (P.plan.H + 2 * m) * S };
   const r = stageRect();
   if (r.width && r.height) {
     const topPx = 52, botPx = 60, usable = Math.max(60, r.height - topPx - botPx);
@@ -282,10 +312,10 @@ function curK() {
   return Math.max(U.view.w / r.width, U.view.h / r.height);
 }
 function drawPlan() {
-  if (!U.view) fitView();
+  if (!U.view || (U.viewM && U.viewM !== viewMargin())) fitView();
   const v = U.view;
   svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
-  svg.innerHTML = planMarkup({ k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3 });
+  svg.innerHTML = planMarkup(U.pending === 'out' && U.step === 3 ? { k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3, apron: true } : { k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3 });
 }
 function staticPlan(widthPx, p) { return staticPlanOf(planCtx(), widthPx, p); }
 
@@ -298,6 +328,8 @@ function renderWork() {
   $('covPct').textContent = pct + '%';
   $('covMeter').style.width = pct + '%';
   $('camCnt').textContent = P.cams.length;
+  const oc = U.fast ? null : ocov(), co = $('covOut');           // A1: outdoor coverage next to the indoor figure
+  if (co) { co.hidden = !hasOut(P.cams); if (oc) co.textContent = t('outShort') + ' ' + oc.pct + '%'; }
   $('roomStat').textContent = t('roomsCount', { n: P.plan.rooms.length, d: P.plan.openings.length, a: fmt(roomsArea(P.plan.rooms)) });
   updateSheetValues();
   if (U.step === 3 && !U.fast) updateCovHint();
@@ -395,7 +427,7 @@ svg.addEventListener('pointermove', e => {
       c = camById(drag.id); if (!c) break;
       if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 4) break;
       drag.moved = true; U.fast = true;
-      const q = snapCam(p.x - drag.ox, p.y - drag.oy);
+      const q = isOut(c) ? snapOut(p.x - drag.ox, p.y - drag.oy) : snapCam(p.x - drag.ox, p.y - drag.oy);
       c.x = q.x; c.y = q.y; dirty = true; scheduleRender();
       break;
     }
@@ -457,7 +489,7 @@ function endPointer(e) {
   }
   if (d.kind === 'cam' && !d.moved) { scheduleRender(); return; }
   if (d.kind === 'cam') {                                  // a camera cannot be dropped in an excluded room
-    const c = camById(d.id), r = c && roomAt(P.plan.rooms, c.x, c.y);
+    const c = camById(d.id), r = c && !isOut(c) && roomAt(P.plan.rooms, c.x, c.y);
     if (r && isExcluded(r, C)) { c.x = d.x0; c.y = d.y0; dirty = true; toast(t('exclNoCam')); }
   }
   if (d.kind === 'nvr' && nvrInPrivacy(P.plan, P.nvr, C)) { P.nvr = { x: d.x0, y: d.y0 }; dirty = true; toast(t('exclNoNvr')); }   // v4
@@ -488,6 +520,9 @@ function snapCam(x, y) {
   if (T < m) y = r.y + ins; else if (B < m) y = r.y + r.h - ins;
   return { x, y };
 }
+// A1: outdoor cameras snap to the same 0.25 m grid and stay in the outdoor band (outside the outer wall)
+function snapOut(x, y) { return clampToApron(snapTo(x, CAM_SNAP_M), snapTo(y, CAM_SNAP_M), P.plan.W, P.plan.H, C); }
+function reclampOut() { for (const c of P.cams) if (isOut(c)) { const q = clampToApron(c.x, c.y, P.plan.W, P.plan.H, C); c.x = q.x; c.y = q.y; } }
 
 /* ---- room move / resize (step 2). Doors on the room's edges travel with those edges; cameras and the
  * recorder inside a moved room move with it. Doors left on no wall are removed when the drag ends. */
@@ -553,6 +588,7 @@ function toggleDoor(x, y) {
 
 /* ------------------------------------------------------------------ cameras */
 function addCam(type, x, y) {
+  if (type === 'out') return addOutCam(x, y);
   const ty = C.CAMERA_TYPES[type];
   x = clamp(x, 0, P.plan.W); y = clamp(y, 0, P.plan.H);
   const r = roomAt(P.plan.rooms, x, y);
@@ -564,6 +600,19 @@ function addCam(type, x, y) {
   popCam(c.id);
   selectCam(c.id);
   announce(t('placed', { t: t('cam_' + type), c: Math.round(cov().cov * 100) + '%' }));
+  scheduleRender();
+  return c;
+}
+// A1: an outdoor camera (palette «كاميرا خارجية»): outdoor type from C.OUTDOOR, placed in the band, looking outward
+function addOutCam(x, y) {
+  const O = C.OUTDOOR, ty = C.CAMERA_TYPES[O.type];
+  const q = snapOut(x, y);
+  const c = { id: nextId('c'), type: O.type, x: q.x, y: q.y, dir: outwardDir(q.x, q.y, P.plan.W, P.plan.H), fov: clamp(O.fov, ty.minFov, ty.maxFov), range: O.rangeM, res: ty.res, out: true };
+  P.cams.push(c); P.state.userEdited = true; changed();
+  popCam(c.id);
+  selectCam(c.id);
+  const oc = ocov();
+  announce(t('placed', { t: t('cam_out'), c: (oc ? oc.pct : 0) + '%' }));
   scheduleRender();
   return c;
 }
@@ -638,7 +687,8 @@ $('btnAddSug').addEventListener('click', () => {
 });
 $('btnImprove').addEventListener('click', () => {
   const A = advice(); if (!A.improve || !A.improve.worth) return;
-  P.cams = A.improve.cams.map(c => ({ ...c })); P.state.userEdited = true; U.sel = null; changed(); sweepCones();
+  let i = 0; const imp = A.improve.cams;                       // indoor cameras move; outdoor ones stay in place
+  P.cams = P.cams.map(c => (isOut(c) ? c : { ...imp[i++] })); P.state.userEdited = true; U.sel = null; changed(); sweepCones();
   toast(t('weakImproved', { c: pctOf(cov().cov) }));
   updateSheet(); scheduleRender();
 });
@@ -659,7 +709,10 @@ function selectRoom(id) {
   scheduleRender();
 }
 function runAuto(silent) {
-  P.cams = autoPlace(P.plan, P.site.fac, C, nextId);
+  // indoor layout + (A1) outdoor suggestions: entrances and facades by facility type (engine/outdoor.js); the whole
+  // suggested layout replaces the cameras, so outdoor cameras are never added twice
+  const ind = autoPlace(P.plan, P.site.fac, C, nextId);
+  P.cams = ind.concat(autoplaceOutdoor(P.plan, P.site.fac, C, nextId, ind));
   P.state.autoDone = true; U.sel = null; changed(); sweepCones();
   const c = Math.round(cov().cov * 100) + '%';
   if (!silent) toast(t('autoDone', { n: camWord(P.cams.length), c })); else announce(t('autoDone', { n: camWord(P.cams.length), c }));
@@ -669,7 +722,7 @@ function runAuto(silent) {
 // palette: drag onto the plan, or tap then tap the plan, or keyboard (places in the largest room)
 let pd = null, ghost = null, suppressClick = false;
 function buildPalette() {
-  $('palette').innerHTML = C.CAMERA_TYPE_ORDER.map(k => '<button type="button" class="pal" data-type="' + k + '" aria-pressed="' + (U.pending === k) + '">' + icon(k) + '<b>' + esc(t('cam_' + k)) + '</b><small>' + esc(t('camd_' + k)) + '</small></button>').join('');
+  $('palette').innerHTML = C.CAMERA_TYPE_ORDER.concat(['out']).map(k => '<button type="button" class="pal' + (k === 'out' ? ' pal-out' : '') + '" data-type="' + k + '" aria-pressed="' + (U.pending === k) + '">' + icon(k) + '<b>' + esc(t('cam_' + k)) + '</b><small>' + esc(t('camd_' + k)) + '</small></button>').join('');
 }
 $('palette').addEventListener('pointerdown', e => {
   const b = e.target.closest('.pal'); if (!b) return;
@@ -701,13 +754,14 @@ $('palette').addEventListener('click', e => {
   const b = e.target.closest('.pal'); if (!b || suppressClick) return;
   const type = b.getAttribute('data-type');
   if (e.detail === 0) {                                    // keyboard
+    if (type === 'out') { addCam('out', P.plan.W / 2, -1); return; }   // the middle of the front (north) facade
     const r = P.plan.rooms.filter(x => !isExcluded(x, C)).sort((a, c) => c.w * c.h - a.w * a.h)[0];
     const nth = P.cams.length % 4;
     addCam(type, r ? r.x + r.w * (0.3 + 0.4 * (nth % 2)) : P.plan.W / 2, r ? r.y + r.h * (0.3 + 0.4 * (nth > 1 ? 1 : 0)) : P.plan.H / 2);
     return;
   }
   U.pending = U.pending === type ? null : type;
-  updatePending(); buildPalette();
+  updatePending(); buildPalette(); scheduleRender();
   if (U.pending && mqMobile.matches) { document.body.classList.remove('sheet-open'); updateGrip(); }
   const nb = $('palette').querySelector('[data-type="' + type + '"]'); if (nb) nb.focus();
 });
@@ -727,6 +781,7 @@ function updateSheet() {
   if (!c) { document.body.classList.remove('has-sel'); return; }
   $('selTypes').querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-checked', String(b.getAttribute('data-t') === c.type)));
   $('selRes').value = String(c.res);
+  $('chkOut').checked = isOut(c);
   const ty = C.CAMERA_TYPES[c.type];
   $('selFov').min = ty.minFov; $('selFov').max = ty.maxFov; $('selFov').disabled = ty.minFov === ty.maxFov;
   const fish = c.fov >= 360;
@@ -736,7 +791,7 @@ function updateSheet() {
 function updateSheetValues() {
   const c = U.sel && camById(U.sel);
   if (!c) return;
-  $('selName').textContent = t('camN', { n: P.cams.indexOf(c) + 1 }) + ' · ' + t('cam_' + c.type);
+  $('selName').textContent = t('camN', { n: P.cams.indexOf(c) + 1 }) + ' · ' + t('cam_' + c.type) + (isOut(c) ? t('outTag') : '');
   if (document.activeElement !== $('selDir')) $('selDir').value = c.dir;
   if (document.activeElement !== $('selFov')) $('selFov').value = c.fov;
   if (document.activeElement !== $('selRange')) $('selRange').value = c.range;
@@ -760,6 +815,18 @@ $('selDir').addEventListener('input', onCam((c, el) => { c.dir = +el.value; }));
 $('selFov').addEventListener('input', onCam((c, el) => { c.fov = +el.value; }));
 $('selRange').addEventListener('input', onCam((c, el) => { c.range = +el.value; }));
 $('selRes').addEventListener('change', onCam((c, el) => { c.res = +el.value; }));
+// A1: switch the selected camera between indoor and outdoor (an indoor camera may not land in a privacy zone)
+$('chkOut').addEventListener('change', function () {
+  const c = U.sel && camById(U.sel); if (!c) return;
+  if (this.checked) {
+    const q = snapOut(c.x, c.y); c.x = q.x; c.y = q.y; c.out = true; c.dir = outwardDir(c.x, c.y, P.plan.W, P.plan.H);
+  } else {
+    const q = snapCam(clamp(c.x, 0.3, P.plan.W - 0.3), clamp(c.y, 0.3, P.plan.H - 0.3)), r = roomAt(P.plan.rooms, q.x, q.y);
+    if (r && isExcluded(r, C)) { this.checked = true; toast(t('exclNoCam')); return; }
+    delete c.out; c.x = q.x; c.y = q.y;
+  }
+  P.state.userEdited = true; changed(); updateSheet(); scheduleRender();
+});
 $('btnRotL').addEventListener('click', onCam(c => { c.dir = normDeg(c.dir - 15); }));
 $('btnRotR').addEventListener('click', onCam(c => { c.dir = normDeg(c.dir + 15); }));
 $('btnDelCam').addEventListener('click', () => {
@@ -848,7 +915,7 @@ function syncSize() { $('inW').value = P.plan.W; $('inH').value = P.plan.H; }
 $('btnSize').addEventListener('click', () => {
   const L = C.LIMITS.planSide;
   P.plan.W = clamp(snapTo(+$('inW').value || P.plan.W, C.SNAP_M), L[0], L[1]); P.plan.H = clamp(snapTo(+$('inH').value || P.plan.H, C.SNAP_M), L[0], L[1]);
-  changed(); syncSize(); fitView(); scheduleRender();
+  reclampOut(); changed(); syncSize(); fitView(); scheduleRender();
 });
 function syncBg() {
   const bg = P.plan.bg;
@@ -875,7 +942,7 @@ $('inFile').addEventListener('change', function () {
       if (!/^data:image\/webp/.test(url)) url = cv.toDataURL('image/jpeg', 0.82);
       const ratio = img.naturalHeight / img.naturalWidth;
       P.plan.bg = { dataUrl: url, ratio, wm: P.plan.W, op: 0.6, show: true };
-      P.plan.H = Math.max(P.plan.H, snapTo(P.plan.W * ratio, C.SNAP_M));
+      P.plan.H = Math.max(P.plan.H, snapTo(P.plan.W * ratio, C.SNAP_M)); reclampOut();
       msg.textContent = t('imgLoaded'); msg.classList.add('ok');
       changed(); saveNow(); syncSize(); syncBg(); fitView(); scheduleRender();
     };
@@ -886,7 +953,7 @@ $('inFile').addEventListener('change', function () {
 $('inBgW').addEventListener('change', function () {
   const bg = P.plan.bg; if (!bg) return;
   bg.wm = clamp(+this.value || bg.wm, C.LIMITS.bgWidth[0], C.LIMITS.bgWidth[1]);
-  P.plan.W = Math.max(P.plan.W, snapTo(bg.wm, C.SNAP_M)); P.plan.H = Math.max(P.plan.H, snapTo(bg.wm * bg.ratio, C.SNAP_M));
+  P.plan.W = Math.max(P.plan.W, snapTo(bg.wm, C.SNAP_M)); P.plan.H = Math.max(P.plan.H, snapTo(bg.wm * bg.ratio, C.SNAP_M)); reclampOut();
   changed(); syncSize(); fitView(); scheduleRender();
 });
 $('inBgO').addEventListener('input', function () { if (P.plan.bg) { P.plan.bg.op = this.value / 100; save(); scheduleRender(); } });
@@ -942,7 +1009,8 @@ function updateStep1() {
   let i = 0;
   const tp = makeTemplate(P.site.fac, P.site.area, C, p => p + (i++));
   const perFloor = autoPlace(tp, P.site.fac, C, p => p + (i++)).length;
-  const n = Math.min(perFloor, suggestCount(P.site.fac, planArea(tp.rooms, C), 1, C)) * P.site.floors;
+  const nOut = autoplaceOutdoor(tp, P.site.fac, C, p => p + (i++)).length;     // A1: outdoor cameras count once
+  const n = Math.min(perFloor, suggestCount(P.site.fac, planArea(tp.rooms, C), 1, C)) * P.site.floors + nOut;
   $('sugText').innerHTML = esc(t('suggestText', { n: '\u0000' })).replace('\u0000', '<em>' + esc(camWord(n)) + '</em>');
   $('sugNote').textContent = t('suggestNote', { d: C.CAMERA_DENSITY_M2[P.site.fac] });
   const { W, H } = tp;
@@ -962,12 +1030,15 @@ function sceneData() {
   const rc = cov();
   return {
     W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms.map(r => ({ ...r, priv: isExcluded(r, C) })), privLabel: t('exclLabel'), walls: rc.walls, openings: P.plan.openings,
-    cams: P.cams.map((c, i) => ({ ...c, n: i + 1, vis: rc.vis[c.id] })), blind: rc.blind, nvr: P.nvr,
-    wallH: C.WALL_H_M, camH: C.CAMERA_MOUNT_H_M, lang: U.lang, dir: I18N[U.lang].dir, motion: !mqReduce.matches
+    cams: P.cams.map((c, i) => ({ ...c, n: i + 1, vis: isOut(c) ? clipToApron(rc.vis[c.id], c, P.plan.W, P.plan.H, C) : rc.vis[c.id] })), blind: rc.blind, nvr: P.nvr,
+    wallH: C.WALL_H_M, camH: C.CAMERA_MOUNT_H_M, lang: U.lang, dir: I18N[U.lang].dir, motion: !mqReduce.matches,
+    apron: hasOut(P.cams) ? C.OUTDOOR.apronM : 0                          // A1: ground band around the building
   };
 }
 function open3D() {
-  $('sceneCov').innerHTML = '<b>' + Math.round(cov().cov * 100) + '%</b> ' + esc(t('coverage')) + ' · ' + esc(camWord(P.cams.length)) + (weakNow() ? ' · <b class="bad">' + esc(t('weakBadge')) + '</b>' : '');
+  const oc3 = ocov();
+  $('sceneCov').innerHTML = '<b>' + Math.round(cov().cov * 100) + '%</b> ' + esc(t('coverage')) + ' · ' + esc(camWord(P.cams.length)) + (weakNow() ? ' · <b class="bad">' + esc(t('weakBadge')) + '</b>' : '') +
+    (oc3 ? ' · <b>' + oc3.pct + '%</b> ' + esc(t('outCov')) : '');
   const nx = P.plan.rooms.filter(r => isExcluded(r, C)).length;
   $('excl3d').hidden = !nx; $('excl3d').innerHTML = '<i aria-hidden="true"></i>' + esc(t('exclLegend'));
   paintWeakNotes();
@@ -1091,10 +1162,13 @@ function summaryPairs(b) {
     [t('rFloors'), P.site.floors],
     [t('camCount'), types || '0'],
     [t('coverage'), Math.round(rc.cov * 100) + '%' + (weakNow() ? ' · ' + t('weakBadge') : '')],
+    ...outPairs(),
     [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb') + ' · ' + P.site.days + ' ' + t('u_days')],
     [t('eq_nvr'), b.nvrN + ' × ' + b.ch + ' ' + t('u_ch')]
   ];
 }
+// A1: «التغطية الخارجية: X%» (only when the plan has outdoor cameras)
+function outPairs() { const oc = ocov(); return oc ? [[t('outCov'), oc.pct + '% · ' + t('outCamsN', { n: P.cams.filter(isOut).length })]] : []; }
 function renderSend(langOnly) {
   const b = bom();
   $('quoteSnap').innerHTML = staticPlan(520, 'q');
@@ -1111,15 +1185,15 @@ function renderReport() {
   const locale = U.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB';
   const date = new Date().toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
   const meta = [[t('rDate'), date], [t('rFacility'), t('fac_' + P.site.fac)], [t('rArea'), fmt(P.site.area) + ' ' + t('u_m2')], [t('rFloors'), P.site.floors],
-    [t('camCount'), b.total], [t('coverage'), Math.round(rc.cov * 100) + '%' + (weakNow() ? ' · ' + t('weakBadge') : '')], [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb')], [t('rRetention'), P.site.days + ' ' + t('u_days')]];
-  const camRows = P.cams.map((c, i) => '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(t('cam_' + c.type)) + '</td><td>' + (c.fov >= 360 ? '—' : c.dir + '°') + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + fmt(doriDist(c, C.DORI_PPM.i, C), 1) + ' ' + esc(t('u_m')) + '</td></tr>').join('');
+    [t('camCount'), b.total], [t('coverage'), Math.round(rc.cov * 100) + '%' + (weakNow() ? ' · ' + t('weakBadge') : '')], ...outPairs(), [t('rStorage'), fmt(b.storage.tbH, 1) + ' ' + t('u_tb')], [t('rRetention'), P.site.days + ' ' + t('u_days')]];
+  const camRows = P.cams.map((c, i) => '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(t('cam_' + c.type) + (isOut(c) ? t('outTag') : '')) + '</td><td>' + (c.fov >= 360 ? '—' : c.dir + '°') + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + fmt(doriDist(c, C.DORI_PPM.i, C), 1) + ' ' + esc(t('u_m')) + '</td></tr>').join('');
   $('report').innerHTML =
     '<header class="r-head"><div class="r-brand"><img src="../img/logo.webp" alt="" width="46" height="46"><span><b>' + esc(t('brand')) + '</b><small>' + esc(t('brandSub')) + '</small></span></div><h1 id="rTitle">' + esc(t('rTitle')) + '</h1></header>' +
     '<p class="r-disc">' + esc(t('disclaimer')) + '</p>' +
     (weakNoteText() ? '<p class="weak weak-t">' + esc(weakNoteText()) + '</p>' : '') +
     '<div class="r-meta">' + meta.map(m => '<div>' + esc(m[0]) + '<b>' + esc(m[1]) + '</b></div>').join('') + '</div>' +
     '<h2>' + esc(t('rPlan')) + '</h2><div class="r-plan" dir="ltr">' + staticPlan(860, 'p') + '</div>' +
-    '<div class="legend"><span><i style="background:#F48C2C99"></i>' + esc(t('rLegendCov')) + '</span><span><i style="background:repeating-linear-gradient(45deg,#C8261B99 0 3px,#fff 3px 6px)"></i>' + esc(t('rLegendBlind')) + '</span><span><i style="background:#111"></i>' + esc(t('rLegendNvr')) + '</span><span><i style="background:#F48C2C"></i>' + esc(t('rLegendDoor')) + '</span>' + (P.plan.rooms.some(r => isExcluded(r, C)) ? '<span><i style="background:repeating-linear-gradient(45deg,#8d8780 0 3px,#d9d5cf 3px 6px)"></i>' + esc(t('exclLegend')) + '</span>' : '') + '</div>' +
+    '<div class="legend"><span><i style="background:#F48C2C99"></i>' + esc(t('rLegendCov')) + '</span><span><i style="background:repeating-linear-gradient(45deg,#C8261B99 0 3px,#fff 3px 6px)"></i>' + esc(t('rLegendBlind')) + '</span><span><i style="background:#111"></i>' + esc(t('rLegendNvr')) + '</span><span><i style="background:#F48C2C"></i>' + esc(t('rLegendDoor')) + '</span>' + (hasOut(P.cams) ? '<span><i style="background:#2F80C899;outline:2px solid #E8F0E4"></i>' + esc(t('outLegend')) + '</span>' : '') + (P.plan.rooms.some(r => isExcluded(r, C)) ? '<span><i style="background:repeating-linear-gradient(45deg,#8d8780 0 3px,#d9d5cf 3px 6px)"></i>' + esc(t('exclLegend')) + '</span>' : '') + '</div>' +
     '<h2>' + esc(t('rCams')) + '</h2><table class="tbl"><thead><tr><th>' + esc(t('rNo')) + '</th><th>' + esc(t('type')) + '</th><th>' + esc(t('camDir')) + '</th><th>' + esc(t('fov')) + '</th><th>' + esc(t('range')) + '</th><th>' + esc(t('res')) + '</th><th>' + esc(t('dori_i')) + '</th></tr></thead><tbody>' + camRows + '</tbody></table>' +
     (P.site.floors > 1 ? '<p class="help small">' + esc(t('floorsNote', { n: P.site.floors })) + '</p>' : '') +
     '<h2>' + esc(t('rEq')) + '</h2><table class="tbl">' + eqTableHtml(b) + '</table>' +
@@ -1248,7 +1322,7 @@ function startNew() {
   P = newProject(C); U.sel = null; U.selRoom = null; U.view = null; U.step = 1; dirty = true;
   if (PLANS) PLANS.reset();                                  // A1: a new project gets a new projectKey + token
   holdLocal = false; saveNow(); resetHistory();
-  try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* ignore */ }
+  if (!EDIT) try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* ignore */ }
   syncInputs(); buildFacs(); updateStep1(); syncSector(); refreshStep();
 }
 $('btnReset').addEventListener('click', () => {
@@ -1263,7 +1337,7 @@ function offerResume(saved) {
   const locale = U.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB';
   let ds = '';
   try { ds = when && !isNaN(when) ? when.toLocaleString(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : ''; } catch (e) { ds = ''; }
-  const n = saved.project.cams.length * saved.project.site.floors;
+  const n = saved.project.cams.reduce((s, c) => s + (isOut(c) ? 1 : saved.project.site.floors), 0);
   $('resumeText').textContent = t('resumeText', { f: t('fac_' + saved.project.site.fac), n: camWord(n), d: ds });
   $('resume').hidden = false;
   $('btnResume').onclick = () => {
@@ -1368,6 +1442,15 @@ resetHistory();
 if (restored && (U.step > 1 || P.cams.length)) toast(t('restored'));
 if (savedLocal) offerResume(savedLocal);
 
+// A1 completion: the review mode loads the latest version from the CRM link (edit.js); nothing customer-side is touched
+function loadReview(p, ui) {
+  P = p; U.sel = null; U.selRoom = null; U.view = null; U.pending = null; dirty = true;
+  if (ui) { U.tab = ['tpl', 'draw', 'up'].includes(ui.tab) ? ui.tab : U.tab; U.blind = ui.blind !== false; }
+  resetHistory(); syncInputs(); buildFacs(); updateStep1(); syncSector(); setTab(U.tab);
+  go(ui && ui.step >= 1 && ui.step <= STEPS ? ui.step : (P.plan.rooms.length ? 3 : 2));
+}
+if (EDIT) EDIT.start();
+
 // Read-only hook for automated checks (no secrets, nothing sent).
 window.__planner = {
   get project() { return P; }, get ui() { return U; },
@@ -1376,3 +1459,5 @@ window.__planner = {
   undo, redo, history: () => ({ past: HIST.past.length, future: HIST.future.length }), code: () => projectCode(), preview: PREVIEW
 };
 if (PLANS) window.__planner.plans = () => PLANS.debug();
+if (EDIT) window.__planner.edit = () => EDIT.debug();
+window.__planner.outdoor = () => ocov();

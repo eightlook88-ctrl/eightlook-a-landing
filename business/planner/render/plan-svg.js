@@ -1,9 +1,14 @@
 /* Plan drawing (SVG markup), shared by the planner (app.js: work area, step 6 snapshot, print report) and the
  * read-only plan page (p/). Moved out of app.js unchanged for A1; app.js output is byte-identical (see the A1 tests).
  * Pure: no DOM access. x = { P: project, U: {lang, step, sel, selRoom, sweep, pop}, rc: computeCoverage result,
- * t: i18n lookup, dir: 'rtl'|'ltr', C: constants, coarse: touch pointer, drag: current drag or null, tool: draw tool }. */
+ * t: i18n lookup, dir: 'rtl'|'ltr', C: constants, coarse: touch pointer, drag: current drag or null, tool: draw tool }.
+ * A1 outdoor (2026-12-30): when the project has outdoor cameras (cam.out), or o.apron is set (placing one by hand), the
+ * apron band (C.OUTDOOR.apronM around the building) is drawn under the plan, outdoor cones are blue and cut at the
+ * band's outer edge, outdoor cameras are blue rounded squares, and staticPlan widens its view to the band. Without
+ * outdoor cameras the output is byte-identical to before. */
 import { rad, isExcluded } from '../engine/geometry.js';
 import { doriDist } from '../engine/optics.js';
+import { hasOut, clipToApron } from '../engine/outdoor.js';
 
 export const S = 20;                    // SVG units per metre
 const fmt = (n, d) => { let v = Number(n); if (!Number.isFinite(v)) v = 0; return v.toLocaleString('en-US', { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); };
@@ -18,6 +23,8 @@ export function planMarkup(x, o) {
   const drawTool = () => x.tool;
   const k = o.k, p = o.p, out = [], rc = x.rc;
   const gw = P.plan.W * S, gh = P.plan.H * S;
+  const outOn = hasOut(P.cams) || !!o.apron;
+  const visOf = c => (c.out === true ? clipToApron(rc.vis[c.id], c, P.plan.W, P.plan.H, C) : rc.vis[c.id]);
   out.push('<defs>' +
     '<pattern id="' + p + 'g1" width="' + S + '" height="' + S + '" patternUnits="userSpaceOnUse"><path d="M' + S + ' 0H0V' + S + '" fill="none" stroke="#e9e9e9" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
     '<pattern id="' + p + 'g5" width="' + (S * 5) + '" height="' + (S * 5) + '" patternUnits="userSpaceOnUse"><rect width="' + (S * 5) + '" height="' + (S * 5) + '" fill="url(#' + p + 'g1)"/><path d="M' + (S * 5) + ' 0H0V' + (S * 5) + '" fill="none" stroke="#d4d4d4" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>' +
@@ -25,6 +32,10 @@ export function planMarkup(x, o) {
     '<pattern id="' + p + 'h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#C8261B" fill-opacity=".10"/><path d="M0 0V8" stroke="#C8261B" stroke-opacity=".55" stroke-width="3"/></pattern>' +
     '</defs>');
   const bg = P.plan.bg && P.plan.bg.show ? P.plan.bg : null;
+  if (outOn) {                                            // A1: the outdoor band around the building
+    const a = C.OUTDOOR.apronM * S;
+    out.push('<rect data-apron="1" x="' + (-a) + '" y="' + (-a) + '" width="' + (gw + 2 * a) + '" height="' + (gh + 2 * a) + '" fill="#E8F0E4" stroke="#6F9A69" stroke-width="1.2" stroke-dasharray="7 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+  }
   out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="#fbfbfb"/>');
   if (bg) out.push('<image href="' + bg.dataUrl + '" x="0" y="0" width="' + (bg.wm * S) + '" height="' + (bg.wm * bg.ratio * S) + '" opacity="' + bg.op + '" preserveAspectRatio="none"/>');
   out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="url(#' + p + 'g5)" fill-opacity="' + (bg ? .45 : 1) + '"/>');
@@ -39,11 +50,11 @@ export function planMarkup(x, o) {
   // coverage cones
   const sweep = o.edit && U.sweep > Date.now();
   P.cams.forEach((c, i) => {
-    const vp = rc.vis[c.id]; if (!vp) return;
-    const isSel = o.edit && U.sel === c.id;
+    const vp = visOf(c); if (!vp) return;
+    const isSel = o.edit && U.sel === c.id, ou = c.out === true;
     const anim = sweep ? ' class="sweep" style="transform-origin:' + (c.x * S).toFixed(1) + 'px ' + (c.y * S).toFixed(1) + 'px;animation-delay:' + Math.min(i * 70, 900) + 'ms"'
       : (o.edit && U.pop === c.id ? ' class="sweep" style="transform-origin:' + (c.x * S).toFixed(1) + 'px ' + (c.y * S).toFixed(1) + 'px"' : '');
-    out.push('<path' + anim + ' d="' + pathOf(vp) + '" fill="#F48C2C" fill-opacity="' + (isSel ? .34 : .22) + '" stroke="#D9741A" stroke-opacity=".9" stroke-width="' + (isSel ? 2 : 1.2) + '" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+    out.push('<path' + anim + ' d="' + pathOf(vp) + '" fill="' + (ou ? '#2F80C8' : '#F48C2C') + '" fill-opacity="' + (isSel ? .34 : .22) + '" stroke="' + (ou ? '#1D5F99' : '#D9741A') + '" stroke-opacity=".9" stroke-width="' + (isSel ? 2 : 1.2) + '" vector-effect="non-scaling-stroke" pointer-events="none"/>');
   });
   // walls (room edges minus doors)
   out.push('<path d="' + rc.walls.map(w => 'M' + w[0] * S + ' ' + w[1] * S + 'L' + w[2] * S + ' ' + w[3] * S).join('') + '" stroke="#111" stroke-width="2.6" stroke-linecap="square" vector-effect="non-scaling-stroke" fill="none" pointer-events="none"/>');
@@ -79,7 +90,7 @@ export function planMarkup(x, o) {
   if (o.edit && U.sel) {
     const sc = camById(U.sel);
     if (sc && rc.vis[sc.id]) {
-      out.push('<clipPath id="' + p + 'cv"><path d="' + pathOf(rc.vis[sc.id]) + '"/></clipPath>');
+      out.push('<clipPath id="' + p + 'cv"><path d="' + pathOf(visOf(sc)) + '"/></clipPath>');
       for (const ppm of [C.DORI_PPM.r, C.DORI_PPM.i]) {
         const d = doriDist(sc, ppm, C);
         if (d >= sc.range || d < 0.5) continue;
@@ -106,9 +117,10 @@ export function planMarkup(x, o) {
     if (o.edit && !roomEdit) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * (coarse ? 2.4 : 2)) + '" fill="transparent"/>';
     if (isSel) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 1.6) + '" fill="none" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/>';
     if (c.fov < 360) g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * r * 1.9) + '" y2="' + (cy + Math.sin(a) * r * 1.9) + '" stroke="#111" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
-    const dark = c.type === 'ptz';
-    g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + (dark ? '#111' : '#F48C2C') + '" stroke="' + (dark ? '#F48C2C' : '#111') + '" stroke-width="2" vector-effect="non-scaling-stroke"' + (c.type === 'fisheye' ? ' stroke-dasharray="3 2"' : '') + '/>';
-    g += '<text x="' + cx + '" y="' + (cy + r * .06) + '" font-size="' + (r * 1.05).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="' + (dark ? '#FFA24D' : '#111') + '" font-weight="800" font-family="Segoe UI,Arial,sans-serif" pointer-events="none">' + (i + 1) + '</text></g>';
+    const dark = c.type === 'ptz', ou = c.out === true;
+    if (ou) g += '<rect data-out="1" x="' + (cx - r) + '" y="' + (cy - r) + '" width="' + r * 2 + '" height="' + r * 2 + '" rx="' + (r * .35) + '" fill="#1F6FB2" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"' + (c.type === 'fisheye' ? ' stroke-dasharray="3 2"' : '') + '/>';
+    else g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + (dark ? '#111' : '#F48C2C') + '" stroke="' + (dark ? '#F48C2C' : '#111') + '" stroke-width="2" vector-effect="non-scaling-stroke"' + (c.type === 'fisheye' ? ' stroke-dasharray="3 2"' : '') + '/>';
+    g += '<text x="' + cx + '" y="' + (cy + r * .06) + '" font-size="' + (r * 1.05).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="' + (ou ? '#fff' : dark ? '#FFA24D' : '#111') + '" font-weight="800" font-family="Segoe UI,Arial,sans-serif" pointer-events="none">' + (i + 1) + '</text></g>';
     out.push(g);
   });
   // handles for the selected camera
@@ -157,6 +169,7 @@ export function planMarkup(x, o) {
 
 export function staticPlan(x, widthPx, p) {
   const { P, t } = x;
-  const vw = (P.plan.W + 2) * S, vh = (P.plan.H + 2) * S;
-  return '<svg viewBox="' + (-S) + ' ' + (-S) + ' ' + vw + ' ' + vh + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(t('rPlan')) + '">' + planMarkup(x, { k: vw / widthPx, p, edit: false, blind: true }) + '</svg>';
+  const m = hasOut(P.cams) ? x.C.OUTDOOR.apronM + 1 : 1;    // A1: outdoor cameras widen the view to the band
+  const vw = (P.plan.W + 2 * m) * S, vh = (P.plan.H + 2 * m) * S;
+  return '<svg viewBox="' + (-m * S) + ' ' + (-m * S) + ' ' + vw + ' ' + vh + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(t('rPlan')) + '">' + planMarkup(x, { k: vw / widthPx, p, edit: false, blind: true }) + '</svg>';
 }

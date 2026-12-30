@@ -6,7 +6,10 @@
  *   mount(container, data) -> { update(data), setSpin(on), reset(), top(), pause(), resume(), dispose() }
  * data = { W, H, rooms:[{x,y,w,h,priv}], walls:[[x1,y1,x2,y2]], openings, cams:[{x,y,dir,fov,range,type,n,vis:[[x,y]]}],
  *          blind:[[x,y,w,h]], nvr:{x,y}, wallH, camH, motion }   (metres, plan y = world z)
- * motion = false under prefers-reduced-motion: no cone opening, no scan sweep, no camera fly-to. */
+ * motion = false under prefers-reduced-motion: no cone opening, no scan sweep, no camera fly-to.
+ * A1 outdoor (2026-12-30): data.apron = depth (m) of the outdoor band, 0 when the plan has no outdoor camera; cams[i].out
+ * marks an outdoor camera (blue cone and label; its vis is already cut at the band's outer edge). With apron 0 and no
+ * outdoor camera the scene is built exactly as before. */
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, AmbientLight, Color, Fog,
   Group, Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, CylinderGeometry, ShapeGeometry, Shape, BufferGeometry,
@@ -62,11 +65,11 @@ export function mount(container, data) {
   let fly = null;                                  // camera fly-to { from, to, tf, tt, t0, ms }
   const clock = () => (window.performance && performance.now ? performance.now() : Date.now());
 
-  function label(text) {
+  function label(text, out) {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64;
     const g = c.getContext('2d');
-    g.fillStyle = '#111'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill();
-    g.lineWidth = 5; g.strokeStyle = '#F48C2C'; g.stroke();
+    g.fillStyle = out ? '#1F6FB2' : '#111'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill();
+    g.lineWidth = 5; g.strokeStyle = out ? '#ffffff' : '#F48C2C'; g.stroke();
     g.fillStyle = '#fff'; g.font = '800 30px Segoe UI, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(String(text), 32, 34);
     const tex = new CanvasTexture(c); tex.colorSpace = SRGBColorSpace;
@@ -147,7 +150,8 @@ export function mount(container, data) {
     motion = d.motion !== false;
     world = new Group();
     world.position.set(-d.W / 2, 0, -d.H / 2);
-    D = Math.max(d.W, d.H, 8);
+    const ap = d.apron > 0 ? d.apron : 0;                      // A1: outdoor band depth (0 = none)
+    D = Math.max(d.W + 2 * ap, d.H + 2 * ap, 8);
     scene.fog = new Fog(BG, D * 2.4, D * 5.5);
 
     const ground = new Mesh(new PlaneGeometry(D * 8, D * 8), new MeshStandardMaterial({ color: 0x1a1a1a, roughness: 1 }));
@@ -157,6 +161,14 @@ export function mount(container, data) {
     const grid = new GridHelper(Math.ceil(D * 2.4 / step) * step, Math.ceil(D * 2.4 / step), 0x3a3a3a, 0x262626);
     grid.position.set(d.W / 2, -0.012, d.H / 2);
     world.add(grid);
+    if (ap) {                                                   // A1: the outdoor band (yard) around the building
+      const yard = new Mesh(new PlaneGeometry(d.W + 2 * ap, d.H + 2 * ap), new MeshStandardMaterial({ color: 0x45573f, roughness: 1 }));
+      yard.rotation.x = -Math.PI / 2; yard.position.set(d.W / 2, -0.008, d.H / 2); yard.receiveShadow = true;
+      world.add(yard);
+      const x0 = -ap, z0 = -ap, x1 = d.W + ap, z1 = d.H + ap, y = 0.004;
+      const eg = new BufferGeometry(); eg.setAttribute('position', new Float32BufferAttribute([x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0], 3));
+      world.add(new LineSegments(eg, new LineBasicMaterial({ color: 0x9cc495, transparent: true, opacity: 0.8, toneMapped: false })));
+    }
 
     const floorMat = new MeshStandardMaterial({ color: 0xdedbd6, roughness: 0.9 });
     const stripeTex = d.rooms.some(r => r.priv) ? stripes() : null;
@@ -207,13 +219,21 @@ export function mount(container, data) {
     const coneMat = new MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.13, depthWrite: false, side: DoubleSide, toneMapped: false });
     const lineMat = new LineBasicMaterial({ color: 0xFFB36B, transparent: true, opacity: 0.85, toneMapped: false });
     const scanMat = new MeshBasicMaterial({ color: 0xFFD2A6, transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide, toneMapped: false });
+    // A1: outdoor cameras use blue materials (made only when the plan has one)
+    const OB = 0x3B8FE0, outM = d.cams.some(c => c.out) ? {
+      cov: new MeshBasicMaterial({ color: OB, transparent: true, opacity: 0.34, depthWrite: false, side: DoubleSide, toneMapped: false }),
+      cone: new MeshBasicMaterial({ color: OB, transparent: true, opacity: 0.13, depthWrite: false, side: DoubleSide, toneMapped: false }),
+      line: new LineBasicMaterial({ color: 0x9CCBFF, transparent: true, opacity: 0.85, toneMapped: false }),
+      scan: new MeshBasicMaterial({ color: 0xCFE6FF, transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide, toneMapped: false })
+    } : null;
     const t0 = clock();
     d.cams.forEach((c, ci) => {
       const vp = c.vis || [];
+      const mc = c.out && outM ? outM.cov : covMat, mn = c.out && outM ? outM.cone : coneMat, ml = c.out && outM ? outM.line : lineMat, ms = c.out && outM ? outM.scan : scanMat;
       const holder = new Group(); holder.position.set(c.x, 0, c.y);       // scaled around the camera for the opening
       const local = p => [p[0] - c.x, p[1] - c.y];
       if (vp.length > 2) {
-        holder.add(flatShape(vp.map(local), 0.02, covMat));
+        holder.add(flatShape(vp.map(local), 0.02, mc));
         const ring = c.fov >= 360 ? vp.concat([vp[0]]) : vp.slice(1);
         const pos = [], lines = [];
         for (let i = 0; i < ring.length - 1; i++) {
@@ -226,16 +246,16 @@ export function mount(container, data) {
           lines.push(0, d.camH, 0, a[0], 0.035, a[1], 0, d.camH, 0, b[0], 0.035, b[1]);
         }
         const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-        holder.add(new Mesh(g, coneMat));
+        holder.add(new Mesh(g, mn));
         const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(lines, 3));
-        holder.add(new LineSegments(lg, lineMat));
+        holder.add(new LineSegments(lg, ml));
         // scan wedge: a narrow bright slice that sweeps across the visible floor (rays of the visibility polygon)
         if (motion && ring.length > 6) {
           const k = Math.max(2, Math.round(ring.length / 14));
           const sg = new BufferGeometry();
           const arr = new Float32Array((k) * 9);
           sg.setAttribute('position', new Float32BufferAttribute(arr, 3));
-          const sm = new Mesh(sg, scanMat); sm.frustumCulled = false; holder.add(sm);
+          const sm = new Mesh(sg, ms); sm.frustumCulled = false; holder.add(sm);
           const span = ring.length - 1 - k, period = 3200 + (ci % 5) * 400, phase = ci * 700;
           anim.push(now => {
             const u = ((now - t0 + phase) % period) / period;
@@ -264,7 +284,7 @@ export function mount(container, data) {
       world.add(holder);
       const body = cameraModel(c);
       body.position.set(c.x, d.camH, c.y);
-      const ls = Math.min(2.4, Math.max(0.9, D / 26)); const lb = label(c.n); lb.scale.set(ls, ls, 1); lb.position.set(0, 0.35 + ls * 0.55, 0);
+      const ls = Math.min(2.4, Math.max(0.9, D / 26)); const lb = label(c.n, c.out); lb.scale.set(ls, ls, 1); lb.position.set(0, 0.35 + ls * 0.55, 0);
       body.add(lb);
       world.add(body);
     });

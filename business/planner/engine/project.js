@@ -7,12 +7,14 @@
  *   site:  { fac, area, floors, days, hours, activity, codec },
  *   plan:  { W, H, rooms:[{id,x,y,w,h,key,n,label,excl}], openings:[{id,o,x,y,len}],
  *            bg: null | { dataUrl, ratio, wm, op, show } },
- *   cams:  [{ id, type, x, y, dir, fov, range, res }],
+ *   cams:  [{ id, type, x, y, dir, fov, range, res, out? }],   out: true = outdoor camera (A1, optional; absent = indoor)
  *   nvr:   { x, y },
  *   state: { userEdited, autoDone, nextId }
  * }
  * Version history: 1 = phase 1 and v2; 2 (v3, 2026-12-28) adds rooms[].excl = excluded privacy zone (no camera,
- * left out of coverage and of the camera budget). Migration 1 -> 2 sets excl on exam rooms (r_clinic), which
+ * left out of coverage and of the camera budget). A1 (2026-12-30, still version 2): optional cams[].out === true marks an
+ * outdoor camera, which may sit up to C.OUTDOOR.apronM outside 0..W x 0..H; the key is written only when true, so
+ * projects without outdoor cameras keep exactly the same bytes. Migration 1 -> 2 sets excl on exam rooms (r_clinic), which
  * version 1 already left out of the coverage figure; cameras are never removed by a migration.
  * Future versions: add a migrate step in MIGRATIONS (from N to N+1) and bump PROJECT_VERSION.
  * Extension point (staff mode): add optional top-level blocks such as `survey`, `quote`, `catalogue`;
@@ -96,14 +98,17 @@ export function parseProject(obj, C) {
     out.plan.bg = { dataUrl: bg.dataUrl, ratio: num(bg.ratio, 0.05, 20, 1), wm: num(bg.wm, L.bgWidth[0], L.bgWidth[1], W), op: num(bg.op, 0.1, 1, 0.6), show: bg.show !== false };
   }
   const types = C.CAMERA_TYPES;
+  const apron = (C.OUTDOOR && C.OUTDOOR.apronM) || 0;
   out.cams = (Array.isArray(p.cams) ? p.cams : []).slice(0, 300).filter(c => c && types[c.type]).map(c => {
-    const ty = types[c.type];
-    return {
-      id: takeId(c.id, 'c'), type: c.type, x: num(c.x, 0, W, 0), y: num(c.y, 0, H, 0),
+    const ty = types[c.type], o = c.out === true, m = o ? apron : 0;
+    const cam = {
+      id: takeId(c.id, 'c'), type: c.type, x: num(c.x, -m, W + m, 0), y: num(c.y, -m, H + m, 0),
       dir: Math.round(num(c.dir, 0, 359, 0)), fov: Math.round(num(c.fov, ty.minFov, ty.maxFov, ty.fov)),
       range: num(c.range, C.RANGE_MIN_M, C.RANGE_MAX_M, ty.range),
       res: C.RES_OPTIONS.includes(Number(c.res)) ? Number(c.res) : ty.res
     };
+    if (o) cam.out = true;
+    return cam;
   });
   out.nvr = { x: num(p.nvr && p.nvr.x, 0, W, 1), y: num(p.nvr && p.nvr.y, 0, H, 1) };
   const stt = p.state || {};

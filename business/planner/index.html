@@ -125,6 +125,7 @@
               <div class="meter" aria-hidden="true"><i id="covMeter"></i></div>
               <div class="camnum"><b id="camCnt">0</b> <span data-i18n="camCount"></span></div>
               <span class="covflag" id="covFlag" hidden></span>
+              <span class="covout" id="covOut" hidden></span>
             </div>
             <div class="hist" role="group" data-i18n-aria="histAria">
               <button type="button" id="btnUndo" data-i18n-aria="undo" data-i18n-title="undoKey" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
@@ -225,6 +226,7 @@
           <div id="selBody" hidden>
             <p class="selname" id="selName"></p>
             <div class="typesel" id="selTypes" role="radiogroup" data-i18n-aria="type"></div>
+            <label class="chk"><input type="checkbox" id="chkOut"><span data-i18n="outChk"></span></label>
             <div class="row rot">
               <button class="btn ghost sm" type="button" id="btnRotL" data-i18n="rotL"></button>
               <button class="btn ghost sm" type="button" id="btnRotR" data-i18n="rotR"></button>

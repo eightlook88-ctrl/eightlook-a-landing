@@ -12,7 +12,9 @@ import { calcStorage } from './storage.js';
 export function calcBom(p, C) {
   const floors = p.floors || 1;
   const st = calcStorage(p, C);
-  const total = p.cams.length * floors;
+  // A1: outdoor cameras (cam.out) are counted once, not per floor; they join the rows of their type automatically
+  const perCam = c => (c.out === true ? 1 : floors);
+  const total = p.cams.reduce((s, c) => s + perCam(c), 0);
 
   // cameras grouped by type + resolution
   const groups = {};
@@ -21,9 +23,10 @@ export function calcBom(p, C) {
     const k = c.type + '|' + c.res;
     if (!groups[k]) groups[k] = { item: 'cam', type: c.type, res: c.res, qty: 0, fovMin: c.fov, fovMax: c.fov };
     const g = groups[k];
-    g.qty += floors; g.fovMin = Math.min(g.fovMin, c.fov); g.fovMax = Math.max(g.fovMax, c.fov);
-    poe += C.CAMERA_TYPES[c.type].poeW * floors;
-    cable += (Math.abs(c.x - p.nvr.x) + Math.abs(c.y - p.nvr.y) + C.CABLE_VERTICAL_M) * C.CABLE_WASTE * floors;
+    const f = perCam(c);
+    g.qty += f; g.fovMin = Math.min(g.fovMin, c.fov); g.fovMax = Math.max(g.fovMax, c.fov);
+    poe += C.CAMERA_TYPES[c.type].poeW * f;
+    cable += (Math.abs(c.x - p.nvr.x) + Math.abs(c.y - p.nvr.y) + C.CABLE_VERTICAL_M) * C.CABLE_WASTE * f;
     if (c.type === 'ptz') hasPtz = true;
   }
   const camRows = C.CAMERA_TYPE_ORDER.flatMap(t => Object.values(groups).filter(g => g.type === t).sort((a, b) => a.res - b.res));
@@ -63,9 +66,9 @@ export function calcBom(p, C) {
   return { rows, total, storage: st, nvrN, ch, bays, disk, disks: perNvrDisks * nvrN, overflow, sw, swN, budgetW, poeW: poe, hasPtz, cableM, boxes };
 }
 
-/** Camera count by type across all floors: { dome: 6, bullet: 3 }. */
+/** Camera count by type across all floors: { dome: 6, bullet: 3 }. Outdoor cameras (cam.out) count once. */
 export function countByType(cams, floors) {
   const out = {};
-  for (const c of cams) out[c.type] = (out[c.type] || 0) + (floors || 1);
+  for (const c of cams) out[c.type] = (out[c.type] || 0) + (c.out === true ? 1 : (floors || 1));
   return out;
 }

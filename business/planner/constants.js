@@ -1,6 +1,6 @@
 /* EightLook Smart Planner: every planning constant lives in this one file.
  *
- * STATUS: DRAFT (2026-12-28-draft2). Every value below is a planning assumption made by EightLook,
+ * STATUS: DRAFT (2026-12-30-draft3: draft2 + the OUTDOOR block; no draft2 value changed). Every value below is a planning assumption made by EightLook,
  * not a vendor figure. The technical team must review and approve each value
  * before launch. The review sheet is CONSTANTS-REVIEW-AR.md (kept with the study).
  *
@@ -11,7 +11,7 @@
  * - Units are in the names or comments. Distances are metres; storage is decimal (1 TB = 1000 GB).
  */
 export const C = Object.freeze({
-  CONSTANTS_VERSION: '2026-12-28-draft2',
+  CONSTANTS_VERSION: '2026-12-30-draft3',
   APPROVAL: 'pending-technical-review',
 
   /* ---------------------------------------------------------------- recording and storage */
@@ -199,6 +199,39 @@ export const C = Object.freeze({
     minCoverage: 0.80,
     maxExtra: 12,
     improveMinGain: 0.02
+  }),
+
+  /* ---------------------------------------------------------------- outdoor cameras (engine/outdoor.js) */
+  // A1 completion (2026-12-30). Outdoor cameras watch a band ("apron") of depth apronM around the building rectangle
+  // 0..W x 0..H. They sit wallOffsetM outside the outer wall, so the outer walls block their view into the building.
+  // They are counted once (not per floor), never enter the indoor coverage figure, the indoor camera budget or the
+  // weak-coverage advice, and have their own figure: the share of the apron they see (outCov).
+  // Automatic rules: one camera at every facility entrance (an opening with a room on one side only), outside, looking
+  // straight out; then facade cameras by facility type (FACADES):
+  //   'all'   = every facade, from the building corners, looking along the wall (a second camera from the far corner
+  //             when the facade is longer than facadeMaxRangeM) - sites with yards, loading areas or stock outside;
+  //   'front' = the facade of the main (first) entrance, from both of its corners - shop/restaurant/workshop frontage;
+  //   'none'  = entrances only - offices and clinics usually sit in shared buildings without their own yard.
+  // Any facility of at least largeSiteM2 floor area (without privacy rooms) is treated as 'all'.
+  OUTDOOR: Object.freeze({
+    apronM: 8,              // depth of the outdoor band around the building (m)
+    type: 'bullet',         // default outdoor camera: an existing C.CAMERA_TYPES key (weatherproof bullet), no new product
+    wallOffsetM: 0.3,       // outdoor cameras sit this far outside the outer wall (m)
+    fov: 80,                // entrance cameras and cameras added by hand (degrees, within the bullet's min/max)
+    rangeM: 15,             // entrance cameras and cameras added by hand (m)
+    facadeFov: 70,          // corner cameras looking along a facade (degrees)
+    facadeTiltDeg: 20,      // corner cameras turn this far away from the wall, so the wall does not fill their view
+    facadeMinRangeM: 8,     // facade camera range = facade length, kept within these limits (m)
+    facadeMaxRangeM: 30,
+    minSpacingM: 2,         // an automatic outdoor camera is skipped when another one closer than this (m) looks the
+                            // same way (within 90 degrees); two cameras on one corner looking along both walls are kept
+    largeSiteM2: 1000,      // floor area from which every facility gets 'all' facades (m2)
+    gridM: 1,               // outdoor coverage sample grid (m); doubled while cells exceed maxCells
+    maxCells: 20000,
+    FACADES: Object.freeze({
+      warehouse: 'all', factory: 'all', workshop: 'front', showroom: 'front', restaurant: 'front',
+      office: 'none', clinic: 'none', other: 'none'
+    })
   }),
 
   /* ---------------------------------------------------------------- BOM extras (quantities only, no prices) */

@@ -312,7 +312,7 @@ function fitView() {
   const v = { x: -mm[3] * S, y: -mm[0] * S, w: (P.plan.W + mm[1] + mm[3]) * S, h: (P.plan.H + mm[0] + mm[2]) * S };
   const r = stageRect();
   if (r.width && r.height) {
-    const topPx = 52, botPx = 60, usable = Math.max(60, r.height - topPx - botPx);
+    const cb = document.querySelector('.covbar'), topPx = Math.max(52, cb && cb.offsetHeight ? cb.offsetHeight + 12 : 0), botPx = 60, usable = Math.max(60, r.height - topPx - botPx);   // A1: the bar can wrap to 2 rows
     const k = Math.max(v.w / r.width, v.h / usable);
     v.y -= topPx * k; v.h += (topPx + botPx) * k;
   }

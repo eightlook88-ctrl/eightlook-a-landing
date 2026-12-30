@@ -374,6 +374,9 @@ body:not([data-step="3"]) #weakCard{display:none}
 /* A1 outdoor cameras: palette entry, coverage-bar figure */
 .pal-out{grid-column:1/-1;min-height:48px}.pal-out svg{color:#1F6FB2}.pal-out[aria-pressed=true]{border-color:#1F6FB2;background:#EAF2FA;box-shadow:0 0 0 3px #1F6FB233}
 .covout{font-weight:800;font-size:12.5px;padding:2px 8px;border-radius:999px;background:#1F6FB2;color:#fff;white-space:nowrap}
+/* A1: the coverage bar wraps instead of overlapping/clipping its chips on narrow phones (360/390 px) */
+.covbar{flex-wrap:wrap;row-gap:6px}.covbar .covnum,.covbar .camnum{white-space:nowrap}.covbar .meter{min-width:40px}
+.covbar .covout{margin-inline-start:0}.covbar .covflag[hidden]+.covout{margin-inline-start:auto}
 .covbar.is-weak b#covPct{color:#FF8A80}
 .kpi.bad b{color:var(--bad)}
 .legend3d{font-size:13.5px;color:var(--g);margin:8px 0 0;display:flex;align-items:center;gap:8px}

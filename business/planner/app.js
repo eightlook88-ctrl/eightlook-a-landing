@@ -437,7 +437,7 @@ svg.addEventListener('pointermove', e => {
       break;
     case 'dir':
       c = camById(U.sel); if (!c) break;
-      if (c.fov < 360) c.dir = Math.round(normDeg(Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI));
+      if (c.fov < 360) c.dir = Math.round(normDeg(Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI)) % 360;
       dirty = true; scheduleRender();
       break;
     case 'range':
@@ -593,7 +593,7 @@ function addCam(type, x, y) {
   x = clamp(x, 0, P.plan.W); y = clamp(y, 0, P.plan.H);
   const r = roomAt(P.plan.rooms, x, y);
   if (r && isExcluded(r, C)) { toast(t('exclNoCam')); return null; }
-  const dir = r ? Math.round(normDeg(Math.atan2(r.y + r.h / 2 - y, r.x + r.w / 2 - x) * 180 / Math.PI)) : 0;
+  const dir = r ? Math.round(normDeg(Math.atan2(r.y + r.h / 2 - y, r.x + r.w / 2 - x) * 180 / Math.PI)) % 360 : 0;   // 359.6 rounds to 0, not 360
   const c = { id: nextId('c'), type, x, y, dir, fov: ty.fov, range: ty.range, res: ty.res };
   const q = snapCam(x, y); c.x = q.x; c.y = q.y;
   P.cams.push(c); P.state.userEdited = true; changed();

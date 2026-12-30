@@ -34,7 +34,7 @@ export function outwardDir(x, y, W, H) {
     const m = Math.min(x, W - x, y, H - y);
     return m === x ? 180 : m === W - x ? 0 : m === y ? 270 : 90;
   }
-  return Math.round(normDeg(Math.atan2(dy, dx) * 180 / Math.PI));
+  return Math.round(normDeg(Math.atan2(dy, dx) * 180 / Math.PI)) % 360;
 }
 
 /** Cut each ray of a camera's visible polygon at the outer edge of the apron (display only: what is drawn as
@@ -61,7 +61,7 @@ export function outerEntrances(plan, C) {
     const rs = sides.map(s => roomAt(plan.rooms, o.x + s[0] * pr, o.y + s[1] * pr));
     if (!!rs[0] === !!rs[1]) continue;                   // inside door, or no room at all
     const s = rs[0] ? sides[1] : sides[0];               // the side without a room = outside
-    out.push({ id: o.id, x: o.x + s[0] * off, y: o.y + s[1] * off, dir: Math.round(normDeg(Math.atan2(s[1], s[0]) * 180 / Math.PI)) });
+    out.push({ id: o.id, x: o.x + s[0] * off, y: o.y + s[1] * off, dir: Math.round(normDeg(Math.atan2(s[1], s[0]) * 180 / Math.PI)) % 360 });
   }
   return out;
 }
@@ -94,7 +94,7 @@ export function autoplaceOutdoor(plan, fac, C, nextId, existing) {
   const add = (x, y, dir, f, r) => {
     if (taken.some(p => Math.hypot(p[0] - x, p[1] - y) < O.minSpacingM - EPS && Math.abs(angDiff(p[2], dir)) < 90)) return;
     taken.push([x, y, dir]);
-    out.push({ id: nextId('c'), type: O.type, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, dir: Math.round(normDeg(dir)), fov: fov(f), range: rng(r), res: ty.res, out: true });
+    out.push({ id: nextId('c'), type: O.type, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, dir: Math.round(normDeg(dir)) % 360, fov: fov(f), range: rng(r), res: ty.res, out: true });
   };
   const ents = outerEntrances(plan, C);
   for (const e of ents) add(e.x, e.y, e.dir, O.fov, O.rangeM);

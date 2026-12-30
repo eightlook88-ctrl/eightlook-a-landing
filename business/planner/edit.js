@@ -1,7 +1,10 @@
 /* A1 completion (2026-12-30): technician review mode. Active ONLY when window.ELB_PLANS is a valid A1 config
- * (engine/plan-link.js readConfig) AND the page URL has ?edit=<token> (22 base64url chars, minted by the CRM:
- * POST /api/plans/:id/edit-session). Otherwise createEdit() returns null, touches nothing (no DOM, no storage, no
- * network) and the planner behaves exactly as before.
+ * (engine/plan-link.js readConfig) AND the page was opened with the fragment #edit=<token> (22 base64url chars, minted
+ * by the CRM: POST /api/plans/:id/edit-session, editUrl = <PLANS_EDITOR_BASE>#edit=<token>). Otherwise createEdit()
+ * returns null, touches nothing (no DOM, no storage, no network) and the planner behaves exactly as before.
+ * Token hygiene: a fragment never reaches a server (requests, Referer). When this module is evaluated (app.js imports
+ * it first) the fragment is read and removed at once with history.replaceState (path and query kept), and the token
+ * is kept only in sessionStorage[EDIT_KEY] of this tab, so a reload continues the review. ?edit= is not supported.
  *
  * Flow (CONTRACT-A1-COMPLETION.md "Planner edit mode"):
  *   GET  <api>/api/public/plans/edit?t=<token>  => { planNo, version, snapshot, lang, title, approvedVersion }
@@ -11,7 +14,8 @@
  *        results; success shows «حُفظت النسخة n — ارجع إلى CRM لاعتمادها». Any 404 = invalid/expired link.
  * The WhatsApp send is hidden while reviewing (body.is-edit), the customer save (plans.js) is not created, and the
  * planner's own storage keys (elb_planner_state / elb_planner_saved) are neither read nor written: the review keeps
- * its edits in sessionStorage under EDIT_KEY, bound to the token and to the version it started from. */
+ * its edits in sessionStorage under EDIT_KEY, bound to the token and to the version it started from. An invalid or
+ * expired link (404) clears EDIT_KEY, so the next load of the tab is the normal planner. */
 import { readConfig, TOKEN_RE, PLAN_NO_RE } from './engine/plan-link.js';
 import { parseProject } from './engine/project.js';
 
@@ -23,12 +27,33 @@ const CSS = '.ed-bar{background:#0F3D66;color:#fff;padding:10px 0;font-size:15px
   '.ed-bar .btn{margin-inline-start:auto}.ed-bar .btn[disabled]{opacity:.55;cursor:wait}' +
   'body.is-edit #btnWa,body.is-edit #btnCall,body.is-edit [data-i18n="sendNote"],body.is-edit .sendcard details.adv,body.is-edit [data-i18n="autosaveNote"]{display:none!important}';
 
-/** The review token from a query string, or '' (only a well-formed token counts). */
-export function editToken(search) {
+/** The review token from a URL fragment ("#edit=<token>"), or '' (only a well-formed token counts). */
+export function editToken(hash) {
   let t = '';
-  try { t = new URLSearchParams(search || '').get('edit') || ''; } catch (e) { t = ''; }
+  try { t = new URLSearchParams(String(hash || '').replace(/^#/, '')).get('edit') || ''; } catch (e) { t = ''; }
   return TOKEN_RE.test(t) ? t : '';
 }
+const readStored = () => { try { const o = JSON.parse(sessionStorage.getItem(EDIT_KEY) || 'null'); return o && o.v === 1 && TOKEN_RE.test(o.t || '') ? o : null; } catch (e) { return null; } };
+/** Runs once, at module evaluation (before the planner does anything): take the token out of the URL fragment. */
+function bootToken() {
+  if (typeof window === 'undefined' || !readConfig(window.ELB_PLANS)) return '';
+  let h = '';
+  try { h = location.hash || ''; } catch (e) { h = ''; }
+  let inHash = false;
+  try { inHash = new URLSearchParams(h.replace(/^#/, '')).has('edit'); } catch (e) { inHash = false; }
+  if (inHash) {
+    const t = editToken(h);
+    try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+    if (t) {
+      const o = readStored();   // the same link again keeps this tab's unsaved work; a new link starts clean
+      if (!o || o.t !== t) { try { sessionStorage.setItem(EDIT_KEY, JSON.stringify({ v: 1, t })); } catch (e) { /* storage blocked: this load only */ } }
+    }
+    return t;
+  }
+  const o = readStored();
+  return o ? o.t : '';
+}
+const BOOT_TOKEN = bootToken();
 
 /**
  * @param {*} rawCfg window.ELB_PLANS
@@ -38,7 +63,7 @@ export function editToken(search) {
  */
 export function createEdit(rawCfg, hooks) {
   const cfg = readConfig(rawCfg);
-  const token = cfg ? editToken(location.search) : '';
+  const token = cfg ? BOOT_TOKEN : '';
   if (!cfg || !token) return null;
   const $ = id => document.getElementById(id);
   let status = 'loading';            // loading | ready | bad | saving | saved | failed
@@ -85,6 +110,7 @@ export function createEdit(rawCfg, hooks) {
       : status === 'saved' ? t('editSaved', { v: savedVersion }) : status === 'failed' ? t('editFailed') : '';
   }
 
+  function forget() { try { sessionStorage.removeItem(EDIT_KEY); } catch (e) { /* ignore */ } }
   function readSession() {
     try { const o = JSON.parse(sessionStorage.getItem(EDIT_KEY) || 'null'); return o && o.v === 1 && o.t === token ? o : null; } catch (e) { return null; }
   }
@@ -96,7 +122,7 @@ export function createEdit(rawCfg, hooks) {
     if (r.status === 200 && j && PLAN_NO_RE.test(j.planNo || '') && Number.isInteger(j.version) && j.version > 0 && j.snapshot) {
       try { project = parseProject(j.snapshot, hooks.C); } catch (e) { project = null; }
     }
-    if (!project) { status = 'bad'; meta = null; paint(); return; }
+    if (!project) { status = 'bad'; meta = null; forget(); paint(); return; }
     project.plan.bg = null;
     meta = { planNo: j.planNo, version: j.version, approvedVersion: Number.isInteger(j.approvedVersion) ? j.approvedVersion : null };
     // unsaved edits of this same review (same token, same starting version) survive a reload of the tab
@@ -115,8 +141,8 @@ export function createEdit(rawCfg, hooks) {
     const j = r.json;
     if (r.status >= 200 && r.status < 300 && j && Number.isInteger(j.version) && j.version > 0) {
       savedVersion = j.version; meta.version = j.version; status = 'saved';
-      try { sessionStorage.removeItem(EDIT_KEY); } catch (e) { /* ignore */ }
-    } else status = r.status === 404 ? 'bad' : 'failed';
+      try { sessionStorage.setItem(EDIT_KEY, JSON.stringify({ v: 1, t: token })); } catch (e) { /* ignore */ }   // keep the token, drop the saved draft
+    } else if (r.status === 404) { status = 'bad'; forget(); } else status = 'failed';
     paint();
   }
   return {

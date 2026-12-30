@@ -1,6 +1,7 @@
 /* EightLook Smart Planner: UI layer. All calculations live in engine/*.js and constants.js.
  * Nothing here talks to the network. The only outbound action is the customer tapping the
  * WhatsApp/call buttons, whose tracking is handled by the business-page script copied into index.html. */
+import { createEdit } from './edit.js';   // first: it removes #edit=<token> from the URL before anything else runs
 import { C } from './constants.js';
 import { I18N } from './i18n.js';
 import { clamp, snapTo, normDeg, angDiff, rad, roomAt, roomsArea, nearestEdge, openingAt, walls as wallsOf, isExcluded, planArea } from './engine/geometry.js';
@@ -15,7 +16,6 @@ import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render
 import { createPlans } from './plans.js';
 import { snapshotOf, resultsOf, planTitle } from './engine/plan-link.js';
 import { autoplaceOutdoor, computeOutdoorCoverage, clampToApron, clipToApron, outwardDir, isOut, hasOut } from './engine/outdoor.js';
-import { createEdit } from './edit.js';
 
 const S = 20;                    // SVG units per metre
 const STEPS = 6;
@@ -39,7 +39,7 @@ const nextId = p => p + (P.state.nextId++);
 let holdLocal = false;                                   // true while the "continue your project" card is open
 // A1 (save and share the plan): active only when a build sets window.ELB_PLANS; otherwise PLANS = null and nothing
 // below changes (same storage, same DOM, same message, same requests as v5). See plans.js.
-// A1 completion: technician review mode (?edit=<token> + ELB_PLANS, see edit.js). While reviewing, the customer save
+// A1 completion: technician review mode (#edit=<token> + ELB_PLANS, see edit.js). While reviewing, the customer save
 // (plans.js) is never created and the customer storage keys are neither read nor written.
 const EDIT = createEdit(window.ELB_PLANS, {
   C, t: (k, v) => t(k, v), payload: () => planPayload(),
@@ -292,12 +292,24 @@ function planCtx() { return { P, U, rc: cov(), t, dir: I18N[U.lang].dir, C, coar
 function planMarkup(o) { return planMarkupOf(planCtx(), o); }
 
 function stageRect() { return svg.getBoundingClientRect(); }
-// A1: the view shows the outdoor band when the plan has outdoor cameras or one is being placed
-const viewMargin = () => (hasOut(P.cams) || U.pending === 'out' ? C.OUTDOOR.apronM + 1 : 1);
+// A1: margins per side [north, east, south, west] in m. A side opens to the outdoor band only when an outdoor camera
+// or its (band-clipped) cone reaches it, so the building is not shrunk toward empty sides (phones); every side opens
+// while the outdoor palette entry is armed (the band must be tappable). No outdoor camera => 1 m all round, as before.
+function viewMargins() {
+  const a = C.OUTDOOR.apronM + 1;
+  if (U.pending === 'out') return [a, a, a, a];
+  const m = [1, 1, 1, 1];
+  if (!hasOut(P.cams)) return m;
+  const W = P.plan.W, H = P.plan.H, vis = cov().vis, eps = 0.05;
+  const mark = (x, y) => { if (y < -eps) m[0] = a; if (x > W + eps) m[1] = a; if (y > H + eps) m[2] = a; if (x < -eps) m[3] = a; };
+  for (const c of P.cams) if (isOut(c)) { mark(c.x, c.y); for (const q of clipToApron(vis[c.id], c, W, H, C) || []) mark(q[0], q[1]); }
+  return m;
+}
+const viewMargin = () => viewMargins().join(',');
 function fitView() {
   // margins: covbar at the top (~52 px) and zoom buttons at the bottom (~60 px)
-  const m = viewMargin(); U.viewM = m;
-  const v = { x: -m * S, y: -m * S, w: (P.plan.W + 2 * m) * S, h: (P.plan.H + 2 * m) * S };
+  const mm = viewMargins(); U.viewM = mm.join(',');
+  const v = { x: -mm[3] * S, y: -mm[0] * S, w: (P.plan.W + mm[1] + mm[3]) * S, h: (P.plan.H + mm[0] + mm[2]) * S };
   const r = stageRect();
   if (r.width && r.height) {
     const topPx = 52, botPx = 60, usable = Math.max(60, r.height - topPx - botPx);
@@ -312,7 +324,7 @@ function curK() {
   return Math.max(U.view.w / r.width, U.view.h / r.height);
 }
 function drawPlan() {
-  if (!U.view || (U.viewM && U.viewM !== viewMargin())) fitView();
+  if (!U.view || (U.viewM && !drag && U.viewM !== viewMargin())) fitView();   // never re-fit under a finger
   const v = U.view;
   svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
   svg.innerHTML = planMarkup(U.pending === 'out' && U.step === 3 ? { k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3, apron: true } : { k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3 });

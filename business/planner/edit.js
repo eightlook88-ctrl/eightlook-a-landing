@@ -21,7 +21,7 @@ const CSS = '.ed-bar{background:#0F3D66;color:#fff;padding:10px 0;font-size:15px
   '.ed-bar b{font-size:16px}.ed-bar .ed-sub{font-size:13px;opacity:.9}.ed-bar .ed-st{flex-basis:100%;font-size:14px;min-height:1.2em}' +
   '.ed-bar[data-state=bad]{background:#7f1d16}.ed-bar[data-state=saved] .ed-st{color:#B8F0C4;font-weight:700}.ed-bar[data-state=failed] .ed-st{color:#FFD2CC;font-weight:700}' +
   '.ed-bar .btn{margin-inline-start:auto}.ed-bar .btn[disabled]{opacity:.55;cursor:wait}' +
-  'body.is-edit #btnWa,body.is-edit #btnCall,body.is-edit [data-i18n="sendNote"],body.is-edit .sendcard details.adv{display:none!important}';
+  'body.is-edit #btnWa,body.is-edit #btnCall,body.is-edit [data-i18n="sendNote"],body.is-edit .sendcard details.adv,body.is-edit [data-i18n="autosaveNote"]{display:none!important}';
 
 /** The review token from a query string, or '' (only a well-formed token counts). */
 export function editToken(search) {

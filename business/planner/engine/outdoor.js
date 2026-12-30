@@ -9,7 +9,7 @@
  * - computeOutdoorCoverage: the share of apron samples at least one outdoor camera sees (null without outdoor cameras).
  * - autoplaceOutdoor: one camera at every facility entrance looking straight out, then facade cameras by facility
  *   type (C.OUTDOOR.FACADES, see constants.js). The indoor placement (autoplace.js) is not touched. */
-import { walls as wallsOf, roomAt, sees, clamp, normDeg, angDiff, planArea } from './geometry.js';
+import { walls as wallsOf, roomAt, sees, clamp, normDeg, angDiff } from './geometry.js';
 
 const EPS = 1e-6;
 export const isOut = c => !!(c && c.out === true);
@@ -66,11 +66,12 @@ export function outerEntrances(plan, C) {
   return out;
 }
 
-/** Facade rule for a facility: 'all' | 'front' | 'none' (large sites are 'all'). */
+/** Facade rule for a facility: 'all' | 'front' | 'none'. A large building (footprint W x H, privacy rooms included,
+ *  since the outside walls are the same) is 'all'. */
 export function facadeMode(plan, fac, C) {
   const O = C.OUTDOOR;
   const m = (O.FACADES && O.FACADES[fac]) || 'none';
-  return planArea(plan.rooms || [], C) >= O.largeSiteM2 ? 'all' : m;
+  return (plan.W || 0) * (plan.H || 0) >= O.largeSiteM2 ? 'all' : m;
 }
 
 /**

@@ -212,7 +212,7 @@ export const C = Object.freeze({
   //             when the facade is longer than facadeMaxRangeM) - sites with yards, loading areas or stock outside;
   //   'front' = the facade of the main (first) entrance, from both of its corners - shop/restaurant/workshop frontage;
   //   'none'  = entrances only - offices and clinics usually sit in shared buildings without their own yard.
-  // Any facility of at least largeSiteM2 floor area (without privacy rooms) is treated as 'all'.
+  // Any facility whose building footprint (W x H) is at least largeSiteM2 is treated as 'all'.
   OUTDOOR: Object.freeze({
     apronM: 8,              // depth of the outdoor band around the building (m)
     type: 'bullet',         // default outdoor camera: an existing C.CAMERA_TYPES key (weatherproof bullet), no new product
@@ -225,7 +225,7 @@ export const C = Object.freeze({
     facadeMaxRangeM: 30,
     minSpacingM: 2,         // an automatic outdoor camera is skipped when another one closer than this (m) looks the
                             // same way (within 90 degrees); two cameras on one corner looking along both walls are kept
-    largeSiteM2: 1000,      // floor area from which every facility gets 'all' facades (m2)
+    largeSiteM2: 1000,      // building footprint W x H from which every facility gets 'all' facades (m2)
     gridM: 1,               // outdoor coverage sample grid (m); doubled while cells exceed maxCells
     maxCells: 20000,
     FACADES: Object.freeze({

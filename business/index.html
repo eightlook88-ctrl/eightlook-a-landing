@@ -327,6 +327,8 @@ section.req{background:var(--os)}
 html[lang=en] body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.65}
 html[lang=en] .hero h1{letter-spacing:-.015em}
 html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
+/* الإنجليزية على الجوال: نصوصها أطول فكان زر واتساب الرئيسي ينزل تحت الشريط السفلي؛ نصغّر العناوين والصورة قليلًا (العربية لا تتغير) */
+@media(max-width:640px){html[lang=en] .kicker{font-size:12.5px;padding:3px 10px}html[lang=en] .hero h1{font-size:25px;line-height:1.2}html[lang=en] .band img{max-height:120px}html[lang=en] .lead{font-size:15.5px;margin-bottom:10px}html[lang=en] .pick{padding:10px}html[lang=en] .chips button{font-size:14px;padding:4px 11px;min-height:40px}}
 [dir=ltr] .hero{background:radial-gradient(1100px 520px at 10% -10%,#F48C2C24,transparent 60%),var(--k)}
 [dir=ltr] .dark::before{background:linear-gradient(260deg,rgba(10,10,10,.86) 0%,rgba(10,10,10,.92) 55%,rgba(10,10,10,.95) 100%)}
 @media(max-width:760px){[dir=ltr] .tl::before{right:auto;left:27px}}

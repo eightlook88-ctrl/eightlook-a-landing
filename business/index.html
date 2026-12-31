@@ -289,6 +289,40 @@ footer b{color:#fff}
 @media(max-width:900px){.pls{padding:52px 0}.pls .wrap{grid-template-columns:minmax(0,1fr);gap:26px}.pl-demo{order:-1}.pls .btn.go{width:100%}}
 @media(prefers-reduced-motion:reduce){.pl-live .pl-demo .cone,.pl-live .pl-demo .cam,.pl-live .pl-demo .blind,.pl-live .pl-demo .bar{animation:none}.hplan{transition:none}}
 
+/* أزرار الواجهة الثانوية + قسم «حدد احتياج مشروعك» (النموذج المدمج المعتمد 12-31) */
+html{scroll-padding-top:72px}
+@media(max-width:640px){html{scroll-padding-bottom:66px}}
+.hsec{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 0}
+.hsec .btn{flex:1 1 220px;min-height:50px;font-size:15.5px;background:transparent;color:#fff;border:1px solid #ffffff4d}
+.hsec .btn:hover{border-color:var(--o);filter:none}
+.hsec .btn svg{width:18px;height:18px;color:var(--o)}
+section.req{background:var(--os)}
+.req-g{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:22px;align-items:start}
+.req-f{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px}
+.req-f .fl{display:block;font-weight:700;font-size:15px;margin:0 0 8px}
+.req-f .fld{margin:0 0 18px}
+.req-f select{font:inherit;font-size:15.5px;width:100%;min-height:48px;border:1px solid #cfcfcf;border-radius:10px;padding:0 12px;background:#fff;color:var(--k)}
+.req-f select:focus{outline:2px solid var(--o);outline-offset:1px;border-color:var(--o)}
+.req-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.ptype{display:flex;flex-wrap:wrap;gap:8px}
+.ptype button{font:inherit;font-size:15px;background:#fff;color:var(--k);border:1px solid #cfcfcf;padding:6px 14px;border-radius:10px;cursor:pointer;min-height:44px}
+.ptype button:hover{border-color:var(--o)}
+.ptype button[aria-pressed=true]{background:var(--os);border-color:var(--o);color:var(--ot);font-weight:700}
+.req-f .btn.wa{width:100%;min-height:56px;font-size:17px}
+.req-f .hint{display:block;margin-top:8px;color:var(--g);font-size:13.5px}
+.req-s{background:#FFF8F1;border:1px solid #F48C2C40;border-radius:18px;padding:24px}
+.req-s h3{margin:0 0 8px;font-size:19px}
+.req-s dl{margin:0;display:grid;gap:4px;font-size:15px}
+.req-s dl div{display:flex;gap:6px}
+.req-s dt{color:var(--g)}
+.req-s dd{margin:0;font-weight:700}
+.req-s .none{color:var(--g);margin:0;font-size:15px}
+.req-s hr{border:0;border-top:1px solid #F48C2C33;margin:20px 0}
+.req-s ul{margin:0 0 18px;padding-inline-start:20px;color:#333;font-size:15px;display:grid;gap:4px}
+.req-s .btn.dk{width:100%;background:var(--k);color:#fff;min-height:52px}
+@media(max-width:900px){.req-g{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.req-f,.req-s{padding:18px}.req-2{grid-template-columns:minmax(0,1fr);gap:0}}
+
 /* الإنجليزية (LTR): خط النظام وعكس ما لا تعكسه الخصائص المنطقية */
 html[lang=en] body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.65}
 html[lang=en] .hero h1{letter-spacing:-.015em}
@@ -317,7 +351,7 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
 <button type="button" aria-pressed="false" data-sector="مستودع" data-i18n="cWarehouse">مستودع</button><button type="button" aria-pressed="false" data-sector="مصنع" data-i18n="cFactory">مصنع</button><button type="button" aria-pressed="false" data-sector="شركة / مكتب" data-i18n="cOffice">شركة / مكتب</button><button type="button" aria-pressed="false" data-sector="معرض" data-i18n="cShowroom">معرض</button><button type="button" aria-pressed="false" data-sector="مطعم" data-i18n="cRestaurant">مطعم</button><button type="button" aria-pressed="false" data-sector="عيادة" data-i18n="cClinic">عيادة</button><button type="button" aria-pressed="false" data-sector="ورشة" data-i18n="cWorkshop">ورشة</button>
 </div></div>
 <div class="cta"><a class="btn wa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3Z"/></svg><span data-i18n="ctaWa">اطلب معاينة عبر واتساب</span></a><a class="btn call" href="tel:+966539917542" data-call data-track="call_click"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2Z"/></svg><span data-i18n="ctaCall">اتصل بمهندس المبيعات</span></a></div>
-<a class="hplan" id="hero-planner" href="/business/planner/" data-planner-link hidden><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 5h18v14H3zM3 12h9M12 5v14"/><circle cx="17" cy="9" r="1.6" fill="currentColor" stroke="none"/></svg></i><span data-i18n="heroPlan">أو صمّم مخطط منشأتك بنفسك وشاهد التغطية</span><svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m6-6-6 6 6 6"/></svg></a>
+<div class="hsec"><a class="btn" href="#request" data-track="needs_open"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h7"/></svg><span data-i18n="heroNeeds">حدد احتياج مشروعك</span></a><a class="btn" id="hero-planner" href="/business/planner/" data-planner-link data-track="planner_open" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 5h18v14H3zM3 12h9M12 5v14"/></svg><span data-i18n="heroPlan">صمّم توزيع الكاميرات</span></a></div>
 <ul class="assure"><li data-i18n="as1">معاينة مجانية داخل الرياض</li><li data-i18n="as2">عرض سعر بالبنود يصلح للاعتماد الداخلي</li><li data-i18n="as3">فاتورة ضريبية باسم المنشأة</li></ul>
 </div>
 <div class="shots">
@@ -334,45 +368,35 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
 <div><b data-i18n="p4b">سنتان</b><span data-i18n="p4s">ضمان الأجهزة · 6 أشهر للتركيب</span></div>
 </div></div>
 
-<section class="pls" id="planner" aria-labelledby="plH2" hidden><div class="wrap">
-<div>
-<p class="eyebrow" data-i18n="planEb">أداة مجانية جديدة</p>
-<h2 id="plH2" data-i18n-html="planH2">مخطط نظرة ثمانية الذكي: <em>صمّم نظام منشأتك بنفسك</em></h2>
-<p class="pl-p" data-i18n="planP">اختر نوع منشأتك ومساحتها، ونوزّع الكاميرات لك تلقائيًا على المداخل والممرات والمناطق المهمة. عدّل بيدك، وشاهد التغطية بالأبعاد الثلاثية، ثم أرسل الملخص لنا على واتساب.</p>
-<ul class="pl-pts">
-<li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m12 3 1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4L12 3Z"/></svg></i><span><b data-i18n="pl1B">توزيع ذكي للكاميرات</b><span data-i18n="pl1S">نقترح العدد والأماكن، وتحرّكها أنت بالسحب.</span></span></li>
-<li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5"/></svg></i><span><b data-i18n="pl2B">التغطية والنقاط العمياء</b><span data-i18n="pl2S">على المخطط وبالأبعاد الثلاثية، قبل أي زيارة.</span></span></li>
-<li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 5h16v4H4zM4 13h16v6H4zM8 7h.01M8 16h.01"/></svg></i><span><b data-i18n="pl3B">قائمة الأجهزة وسعة التسجيل</b><span data-i18n="pl3S">جهاز التسجيل والأقراص والسويتش والكابلات، مع طريقة الحساب.</span></span></li>
-</ul>
-<a class="btn go" id="planner-link" href="/business/planner/" data-planner-link><span data-i18n="planBtn">جرّب المخطط مجانًا</span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m6-6-6 6 6 6"/></svg></a>
-<small class="pl-note" data-i18n="planNote">بدون تسجيل. مخططك يبقى على جهازك حتى ترسله.</small>
+<section class="req" id="request" aria-labelledby="reqH2"><div class="wrap">
+<p class="eyebrow" data-i18n="reqEb">طلب مشروع للمنشآت</p>
+<h2 id="reqH2" data-i18n="reqH2">حدد احتياج منشأتك لتسريع إعداد عرض السعر</h2>
+<p class="sub" data-i18n="reqSub">اختر ما تعرفه عن المشروع. جميع الخيارات اختيارية، ويمكنك التواصل مباشرة في أي وقت.</p>
+<div class="req-g">
+<form class="req-f" id="reqForm" onsubmit="return false" novalidate>
+<div class="fld"><label class="fl" for="rqSector" data-i18n="rqSectorL">نوع المنشأة</label>
+<select id="rqSector"><option value="" data-i18n="rqNone">لم أحدد بعد</option><option value="مستودع" data-i18n="cWarehouse">مستودع</option><option value="مصنع" data-i18n="cFactory">مصنع</option><option value="شركة / مكتب" data-i18n="cOffice">شركة / مكتب</option><option value="معرض" data-i18n="cShowroom">معرض</option><option value="مطعم" data-i18n="cRestaurant">مطعم</option><option value="عيادة" data-i18n="cClinic">عيادة</option><option value="ورشة" data-i18n="cWorkshop">ورشة</option><option value="أخرى" data-i18n="rqOther">أخرى</option></select></div>
+<div class="fld"><span class="fl" id="rqTypeL" data-i18n="rqTypeL">نوع المشروع</span>
+<div class="ptype" id="rqType" role="group" aria-labelledby="rqTypeL"><button type="button" aria-pressed="false" data-v="new" data-i18n="ptNew">نظام جديد</button><button type="button" aria-pressed="false" data-v="expand" data-i18n="ptExpand">توسعة نظام قائم</button><button type="button" aria-pressed="false" data-v="replace" data-i18n="ptReplace">استبدال نظام قديم</button><button type="button" aria-pressed="false" data-v="compliance" data-i18n="ptCompliance">معاينة ومتطلبات استيفاء</button></div></div>
+<div class="req-2">
+<div class="fld"><label class="fl" for="rqCams" data-i18n="rqCamsL">عدد الكاميرات المتوقع</label>
+<select id="rqCams"><option value="" data-i18n="rqNone">لم أحدد بعد</option><option value="1-8" data-i18n="cam1">1–8</option><option value="9-16" data-i18n="cam2">9–16</option><option value="17-32" data-i18n="cam3">17–32</option><option value="32+" data-i18n="cam4">أكثر من 32</option></select></div>
+<div class="fld"><label class="fl" for="rqSites" data-i18n="rqSitesL">عدد المواقع أو الفروع</label>
+<select id="rqSites"><option value="" data-i18n="rqNone">لم أحدد بعد</option><option value="1" data-i18n="site1">موقع واحد</option><option value="2-5" data-i18n="site2">2–5</option><option value="6+" data-i18n="site3">6 فأكثر</option></select></div>
 </div>
-<figure class="pl-demo" aria-hidden="true">
-<svg viewBox="0 0 400 270" xmlns="http://www.w3.org/2000/svg" direction="ltr">
-<defs>
-<pattern id="plGrid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#222" stroke-width="1"/></pattern>
-<pattern id="plHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#C8261B" fill-opacity=".14"/><path d="M0 0V7" stroke="#E0453A" stroke-opacity=".7" stroke-width="2.4"/></pattern>
-<clipPath id="plRooms"><rect x="24" y="44" width="230" height="200"/><rect x="254" y="44" width="122" height="92"/><rect x="254" y="136" width="122" height="108"/></clipPath>
-</defs>
-<rect width="400" height="270" fill="url(#plGrid)"/>
-<rect x="24" y="44" width="230" height="200" fill="#232323"/><rect x="254" y="44" width="122" height="92" fill="#262626"/><rect x="254" y="136" width="122" height="108" fill="#232323"/>
-<rect class="blind" x="300" y="150" width="70" height="88"/>
-<g clip-path="url(#plRooms)">
-<path class="cone c1" style="transform-origin:32px 52px" d="M32 52L242 52A210 210 0 0 1 68 259Z"/>
-<path class="cone c2" style="transform-origin:246px 236px" d="M246 236L36 236A210 210 0 0 1 210 29Z"/>
-<path class="cone c3" style="transform-origin:368px 52px" d="M368 52L373 172A120 120 0 0 1 249 68Z"/>
-<path class="cone c4" style="transform-origin:262px 236px" d="M262 236L242 123A115 115 0 0 1 370 197Z"/>
-</g>
-<path d="M24 44H254V90M254 112V136H300M324 136H376V44H254M24 44V244H120M150 244H376V136M254 160V244" fill="none" stroke="#EDE8E1" stroke-width="3.5" stroke-linecap="square"/>
-<g fill="#F48C2C" stroke="#111" stroke-width="2">
-<circle class="cam k1" style="transform-origin:32px 52px" cx="32" cy="52" r="7"/><circle class="cam k2" style="transform-origin:246px 236px" cx="246" cy="236" r="7"/>
-<circle class="cam k3" style="transform-origin:368px 52px" cx="368" cy="52" r="7"/><circle class="cam k4" style="transform-origin:262px 236px" cx="262" cy="236" r="7"/>
-</g>
-<rect x="318" y="214" width="26" height="14" rx="3" fill="#111" stroke="#F48C2C" stroke-width="1.4"/>
-<g><rect x="16" y="10" width="368" height="24" rx="8" fill="#111" stroke="#ffffff1f"/><rect x="128" y="19" width="180" height="6" rx="3" fill="#ffffff26"/><rect class="bar" x="128" y="19" width="169" height="6" rx="3" fill="#F48C2C" style="transform-origin:128px 22px"/><text x="28" y="26.5" font-size="11.5" font-weight="700" fill="#FFA24D" font-family="Segoe UI,Arial,sans-serif">94%</text><text x="62" y="26.5" font-size="10.5" fill="#ddd" font-family="Segoe UI,Arial,sans-serif" data-i18n="plCov">التغطية</text><text x="372" y="26.5" font-size="10.5" fill="#ddd" text-anchor="end" font-family="Segoe UI,Arial,sans-serif" data-i18n="plCams">4 كاميرات</text></g>
-</svg>
-<figcaption data-i18n="plCap">مثال توضيحي</figcaption>
-</figure>
+<a class="btn wa" id="rqWa" href="https://wa.me/966539917542" data-wa data-track="whatsapp_click" data-form="request"><span data-i18n="rqWa">اطلب معاينة وعرض سعر عبر واتساب</span></a>
+<small class="hint" data-i18n="rqHint">لا يلزم تسجيل حساب أو إكمال جميع الحقول.</small>
+</form>
+<aside class="req-s" aria-live="polite">
+<h3 data-i18n="sumH">ملخص طلب المشروع</h3>
+<p class="none" id="sumNone" data-i18n="sumNone">لم تحدد تفاصيل بعد.</p>
+<dl id="sumList" hidden></dl>
+<hr>
+<h3 data-i18n="nextH">ماذا يحدث بعد التواصل؟</h3>
+<ul><li data-i18n="next1">ننسق موعد المعاينة داخل الرياض.</li><li data-i18n="next2">يحدد الفني نطاق التغطية والتسجيل والشبكة.</li><li data-i18n="next3">نقدم عرض سعر مفصّلًا للاعتماد الداخلي.</li></ul>
+<a class="btn dk" id="sumPlanner" href="/business/planner/" data-planner-link data-track="planner_open" hidden><span data-i18n="heroPlan">صمّم توزيع الكاميرات</span></a>
+</aside>
+</div>
 </div></section>
 
 <section><div class="wrap">
@@ -460,6 +484,47 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
 <details><summary data-i18n="q6">متى يمكن زيارة المكتب؟</summary><p data-i18n="a6">من السبت إلى الخميس، في مكتبنا بظهرة البديعة في الرياض.</p></details>
 </div></section>
 
+<section class="pls" id="planner" aria-labelledby="plH2" hidden><div class="wrap">
+<div>
+<p class="eyebrow" data-i18n="planEb">أداة مجانية جديدة</p>
+<h2 id="plH2" data-i18n-html="planH2">مخطط نظرة ثمانية الذكي: <em>صمّم نظام منشأتك بنفسك</em></h2>
+<p class="pl-p" data-i18n="planP">اختر نوع منشأتك ومساحتها، ونوزّع الكاميرات لك تلقائيًا على المداخل والممرات والمناطق المهمة. عدّل بيدك، وشاهد التغطية بالأبعاد الثلاثية، ثم أرسل الملخص لنا على واتساب.</p>
+<ul class="pl-pts">
+<li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m12 3 1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4L12 3Z"/></svg></i><span><b data-i18n="pl1B">توزيع ذكي للكاميرات</b><span data-i18n="pl1S">نقترح العدد والأماكن، وتحرّكها أنت بالسحب.</span></span></li>
+<li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5"/></svg></i><span><b data-i18n="pl2B">التغطية والنقاط العمياء</b><span data-i18n="pl2S">على المخطط وبالأبعاد الثلاثية، قبل أي زيارة.</span></span></li>
+<li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 5h16v4H4zM4 13h16v6H4zM8 7h.01M8 16h.01"/></svg></i><span><b data-i18n="pl3B">قائمة الأجهزة وسعة التسجيل</b><span data-i18n="pl3S">جهاز التسجيل والأقراص والسويتش والكابلات، مع طريقة الحساب.</span></span></li>
+</ul>
+<a class="btn go" id="planner-link" href="/business/planner/" data-planner-link><span data-i18n="planBtn">جرّب المخطط مجانًا</span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m6-6-6 6 6 6"/></svg></a>
+<small class="pl-note" data-i18n="planNote">بدون تسجيل. مخططك يبقى على جهازك حتى ترسله.</small>
+</div>
+<figure class="pl-demo" aria-hidden="true">
+<svg viewBox="0 0 400 270" xmlns="http://www.w3.org/2000/svg" direction="ltr">
+<defs>
+<pattern id="plGrid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#222" stroke-width="1"/></pattern>
+<pattern id="plHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#C8261B" fill-opacity=".14"/><path d="M0 0V7" stroke="#E0453A" stroke-opacity=".7" stroke-width="2.4"/></pattern>
+<clipPath id="plRooms"><rect x="24" y="44" width="230" height="200"/><rect x="254" y="44" width="122" height="92"/><rect x="254" y="136" width="122" height="108"/></clipPath>
+</defs>
+<rect width="400" height="270" fill="url(#plGrid)"/>
+<rect x="24" y="44" width="230" height="200" fill="#232323"/><rect x="254" y="44" width="122" height="92" fill="#262626"/><rect x="254" y="136" width="122" height="108" fill="#232323"/>
+<rect class="blind" x="300" y="150" width="70" height="88"/>
+<g clip-path="url(#plRooms)">
+<path class="cone c1" style="transform-origin:32px 52px" d="M32 52L242 52A210 210 0 0 1 68 259Z"/>
+<path class="cone c2" style="transform-origin:246px 236px" d="M246 236L36 236A210 210 0 0 1 210 29Z"/>
+<path class="cone c3" style="transform-origin:368px 52px" d="M368 52L373 172A120 120 0 0 1 249 68Z"/>
+<path class="cone c4" style="transform-origin:262px 236px" d="M262 236L242 123A115 115 0 0 1 370 197Z"/>
+</g>
+<path d="M24 44H254V90M254 112V136H300M324 136H376V44H254M24 44V244H120M150 244H376V136M254 160V244" fill="none" stroke="#EDE8E1" stroke-width="3.5" stroke-linecap="square"/>
+<g fill="#F48C2C" stroke="#111" stroke-width="2">
+<circle class="cam k1" style="transform-origin:32px 52px" cx="32" cy="52" r="7"/><circle class="cam k2" style="transform-origin:246px 236px" cx="246" cy="236" r="7"/>
+<circle class="cam k3" style="transform-origin:368px 52px" cx="368" cy="52" r="7"/><circle class="cam k4" style="transform-origin:262px 236px" cx="262" cy="236" r="7"/>
+</g>
+<rect x="318" y="214" width="26" height="14" rx="3" fill="#111" stroke="#F48C2C" stroke-width="1.4"/>
+<g><rect x="16" y="10" width="368" height="24" rx="8" fill="#111" stroke="#ffffff1f"/><rect x="128" y="19" width="180" height="6" rx="3" fill="#ffffff26"/><rect class="bar" x="128" y="19" width="169" height="6" rx="3" fill="#F48C2C" style="transform-origin:128px 22px"/><text x="28" y="26.5" font-size="11.5" font-weight="700" fill="#FFA24D" font-family="Segoe UI,Arial,sans-serif">94%</text><text x="62" y="26.5" font-size="10.5" fill="#ddd" font-family="Segoe UI,Arial,sans-serif" data-i18n="plCov">التغطية</text><text x="372" y="26.5" font-size="10.5" fill="#ddd" text-anchor="end" font-family="Segoe UI,Arial,sans-serif" data-i18n="plCams">4 كاميرات</text></g>
+</svg>
+<figcaption data-i18n="plCap">مثال توضيحي</figcaption>
+</figure>
+</div></section>
+
 <section class="final"><div class="wrap">
 <h2 data-i18n="finalH2">جاهزون لمعاينة منشأتك</h2>
 <p data-i18n="finalP">تواصل الآن ونحدد موعد المعاينة.</p>
@@ -479,7 +544,7 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
   var TTL = 30 * 24 * 60 * 60 * 1000;
   var CRM_EVENTS = { whatsapp_click: 1, call_click: 1 };
   // مدخل «مخطط نظرة ثمانية الذكي»: يبقى مخفيًا تمامًا حتى تُقلب هذه القيمة إلى true.
-  var PLANNER_LIVE = false;
+  var PLANNER_LIVE = true;
 
   // عنوان استقبال الأحداث حسب مكان تشغيل الصفحة: الإنتاج فقط على الدومين الحقيقي.
   // أي مكان آخر (معاينة محلية) يرسل إلى الخادم المحلي، أو إلى ?crm=<origin> إن كان محليًا، ولا يرسل للإنتاج أبدًا.
@@ -571,30 +636,86 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
   })();
 
   // ===== نوع المنشأة (اختياري) يُضاف للرسالة وللحدث =====
-  var sector = '';
+  // حالة واحدة يتشاركها شريط الواجهة وقائمة «نوع المنشأة» في قسم الطلب.
+  // «أخرى» لا تُكتب في السطر الأول (ليست قطاعًا يعرفه الـCRM) وتظهر في سطور التفاصيل فقط.
+  var sector = '', sectorPick = '';
   var chips = document.querySelectorAll('#chips button');
+  var rqSector = document.getElementById('rqSector');
+  var rqCams = document.getElementById('rqCams');
+  var rqSites = document.getElementById('rqSites');
+  var rqType = document.querySelectorAll('#rqType button');
+  var ptype = '';
+  function setSector(v) {
+    sectorPick = v || '';
+    sector = sectorPick === 'أخرى' ? '' : sectorPick;
+    chips.forEach(function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-sector') === sectorPick ? 'true' : 'false'); });
+    if (rqSector && rqSector.value !== sectorPick) rqSector.value = sectorPick;
+    setLinks();
+  }
   chips.forEach(function (b) {
     b.addEventListener('click', function () {
-      var on = b.getAttribute('aria-pressed') !== 'true';
-      chips.forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
       // القيمة العربية دائمًا (data-sector) مهما كانت لغة العرض: الـCRM يقرأ القطاع بالعربية.
-      sector = on ? (b.getAttribute('data-sector') || '').trim() : '';
+      var v = (b.getAttribute('data-sector') || '').trim();
+      setSector(b.getAttribute('aria-pressed') === 'true' ? '' : v);
+    });
+  });
+  if (rqSector) rqSector.addEventListener('change', function () { setSector(rqSector.value); });
+  rqType.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var on = b.getAttribute('aria-pressed') !== 'true';
+      rqType.forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      ptype = on ? b.getAttribute('data-v') : '';
       setLinks();
     });
   });
+  [rqCams, rqSites].forEach(function (el) { if (el) el.addEventListener('change', setLinks); });
+
+  // سطور التفاصيل: بلغة الصفحة، وتُكتب فقط لما اختاره العميل
+  var DET = {
+    ar: { sector: 'نوع المنشأة', ptype: 'نوع المشروع', cams: 'عدد الكاميرات', sites: 'المواقع / الفروع',
+      other: 'أخرى', new: 'نظام جديد', expand: 'توسعة نظام قائم', replace: 'استبدال نظام قديم', compliance: 'معاينة ومتطلبات استيفاء',
+      '1-8': '1–8', '9-16': '9–16', '17-32': '17–32', '32+': 'أكثر من 32', '1': 'موقع واحد', '2-5': '2–5', '6+': '6 فأكثر' },
+    en: { sector: 'Facility type', ptype: 'Project type', cams: 'Cameras', sites: 'Sites / branches',
+      other: 'Other', new: 'New system', expand: 'Expand an existing system', replace: 'Replace an old system', compliance: 'Survey and compliance requirements',
+      '1-8': '1–8', '9-16': '9–16', '17-32': '17–32', '32+': 'More than 32', '1': 'One site', '2-5': '2–5', '6+': '6 or more' }
+  };
+  var SECTOR_EN = { 'مستودع': 'Warehouse', 'مصنع': 'Factory', 'شركة / مكتب': 'Company / Office', 'معرض': 'Showroom', 'مطعم': 'Restaurant', 'عيادة': 'Clinic', 'ورشة': 'Workshop' };
+  function details() {
+    var d = DET[lang === 'en' ? 'en' : 'ar'], out = [];
+    if (sectorPick) out.push([d.sector, sectorPick === 'أخرى' ? d.other : (lang === 'en' ? (SECTOR_EN[sectorPick] || sectorPick) : sectorPick)]);
+    if (ptype) out.push([d.ptype, d[ptype]]);
+    if (rqCams && rqCams.value) out.push([d.cams, d[rqCams.value]]);
+    if (rqSites && rqSites.value) out.push([d.sites, d[rqSites.value]]);
+    return out;
+  }
+  var sumNone = document.getElementById('sumNone'), sumList = document.getElementById('sumList');
+  function renderSummary(rows) {
+    if (!sumList) return;
+    sumList.textContent = '';
+    rows.forEach(function (r) {
+      var div = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = r[0] + ':'; dd.textContent = r[1];
+      div.appendChild(dt); div.appendChild(dd); sumList.appendChild(div);
+    });
+    sumList.hidden = !rows.length;
+    if (sumNone) sumNone.hidden = !!rows.length;
+  }
 
   // الرسالة تبدأ دائمًا بـ«[منشأة]» وتنتهي برمز الطلب.
   // بالإنجليزية: نفس البادئة ونفس القطاع بالعربية في السطر الأول، ويتغيّر نص الطلب فقط.
+  // السطر الأول كما هو (عقد محلّل الـCRM)، ثم سطور تفاصيل الطلب إن وُجدت، ثم رمز الطلب.
   function message() {
+    var rows = details(), body = rows.length ? '\n' + rows.map(function (r) { return r[0] + ': ' + r[1]; }).join('\n') : '';
     if (lang === 'en') {
-      return '[منشأة] Hello, I would like a site survey for a surveillance system' + (sector ? ' – ' + sector : '') + '.\n\n#' + refCode;
+      return '[منشأة] Hello, I would like a site survey for a surveillance system' + (sector ? ' – ' + sector : '') + '.' + body + '\n\n#' + refCode;
     }
-    return '[منشأة] السلام عليكم، أبغى معاينة لنظام مراقبة' + (sector ? ' – ' + sector : '') + '.\n\n#' + refCode;
+    return '[منشأة] السلام عليكم، أبغى معاينة لنظام مراقبة' + (sector ? ' – ' + sector : '') + '.' + body + '\n\n#' + refCode;
   }
   function setLinks() {
     var href = 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(message());
     document.querySelectorAll('a[data-wa]').forEach(function (a) { a.setAttribute('href', href); });
+    renderSummary(details());
   }
   setLinks();
 
@@ -663,7 +784,16 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
     q4: 'Do you issue a VAT invoice in the company’s name?', a4: 'Yes.',
     q5: 'What does the warranty cover?', a5: 'Two years on equipment and six months on installation work.',
     q6: 'When can we visit your office?', a6: 'Saturday to Thursday, at our office in Dhahrat Al Badiah, Riyadh.',
-    heroPlan: 'Or design your facility’s plan yourself and see the coverage',
+    heroPlan: 'Design your camera layout', heroNeeds: 'Define your project needs',
+    reqEb: 'Business project request', reqH2: 'Tell us your facility’s needs to speed up your quotation',
+    reqSub: 'Choose what you know about the project. Every option is optional, and you can contact us directly at any time.',
+    rqSectorL: 'Facility type', rqNone: 'Not decided yet', rqOther: 'Other', rqTypeL: 'Project type',
+    ptNew: 'New system', ptExpand: 'Expand an existing system', ptReplace: 'Replace an old system', ptCompliance: 'Survey and compliance requirements',
+    rqCamsL: 'Expected number of cameras', cam1: '1–8', cam2: '9–16', cam3: '17–32', cam4: 'More than 32',
+    rqSitesL: 'Number of sites or branches', site1: 'One site', site2: '2–5', site3: '6 or more',
+    rqWa: 'Request a survey and quotation on WhatsApp', rqHint: 'No account needed, and you don’t have to fill in every field.',
+    sumH: 'Project request summary', sumNone: 'No details chosen yet.', nextH: 'What happens after you contact us?',
+    next1: 'We schedule a site survey within Riyadh.', next2: 'A technician defines the coverage, recording and network scope.', next3: 'We send an itemised quotation for internal approval.',
     planEb: 'New free tool', planH2: 'EightLook Smart Planner: <em>design your facility’s system yourself</em>',
     planP: 'Choose your facility type and area, and we place the cameras for you on entrances, corridors and key areas. Adjust them by hand, see the coverage in 3D, then send us the summary on WhatsApp.',
     pl1B: 'Smart camera placement', pl1S: 'We suggest how many cameras and where; you move them by dragging.',
@@ -699,8 +829,7 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
   }
   if (PLANNER_LIVE) {
     if (plannerSec) plannerSec.hidden = false;
-    var heroPlanner = document.getElementById('hero-planner');
-    if (heroPlanner) heroPlanner.hidden = false;
+    ['hero-planner', 'sumPlanner'].forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = false; });
     document.documentElement.className += ' pl-live';
   }
 
@@ -764,7 +893,7 @@ html[lang=en] .cta .btn{font-size:16px;padding:0 16px}
     var id = CRM_EVENTS[name] ? uuid() : null;
     if (typeof window.gtag === 'function') {
       window.gtag('event', name, {
-        page_path: window.location.pathname, segment: 'business', site_type: sector || '(none)',
+        page_path: window.location.pathname, segment: 'business', site_type: sector || '(none)', project_type: ptype || '(none)',
         utm_campaign: utm.utm_campaign || '(none)', utm_term: utm.utm_term || '(none)'
       });
     }

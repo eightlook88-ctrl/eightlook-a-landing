@@ -19,8 +19,9 @@ export const READ = Object.freeze({
   redMin: 140,          // red symbol: R at least this
   redOver: 70,          // ... and R above max(G, B) by at least this
   minBlobPx: 25,        // smaller red specks are noise
-  pairLo: 1.6, pairHi: 2.6,   // blob size / median size in this range = two touching cameras
-  oddHi: 2.6,           // larger than this x median = not a camera symbol: ask
+  pairLo: 1.6,          // a blob at least this x the median size may be touching symbols (checked by separation)
+  oddHi: 4.5,           // larger than this x median = not a camera symbol: ask
+  sepTwo: 1.5, sepAsk: 1.35,   // split parts this far apart (x sqrt(part size)) = separate symbols; in between: ask
   speck: 0.35,          // smaller than this x median = a speck (a lens tip, a dot): ignored, counted
   textAspect: 2.4,      // a long thin red blob smaller than the usual symbol = red text: ignored, counted
   frameDark: 0.3, frameFill: 0.45,   // a filled symbol inside a dark frame (a rack box) = not a camera: ask
@@ -204,6 +205,14 @@ function kmeans(pts, k) {
   return Array.from({ length: k }, (_, j) => { const o = []; for (let i = 0; i < n; i++) if (a[i] === j) o.push(pts[2 * i], pts[2 * i + 1]); return o; }).filter(o => o.length);
 }
 
+/** Smallest distance between part centres, divided by the square root of the mean part size (scale-free). */
+function minSep(ps) {
+  const c = ps.map(stats), size = Math.sqrt(c.reduce((t, q) => t + q.n, 0) / c.length);
+  let m = Infinity;
+  for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) m = Math.min(m, Math.hypot(c[i].x - c[j].x, c[i].y - c[j].y));
+  return m / size;
+}
+
 /** Direction of one symbol: the lens end is the narrower end of the principal axis. null = not clear. */
 function lensDir(pts, R) {
   const s = stats(pts);
@@ -237,7 +246,7 @@ function boxOf(img, pts, th) {
 
 /**
  * Camera candidates from red blobs. conf: 'ok' | 'dir' (direction unclear: also the shape of two cameras back to back)
- * | 'pair' (a double-size blob split in two while symbol sizes vary: one or two cameras? cameras of one blob share grp)
+ * | 'pair' (a larger blob whose split is borderline: one or two cameras? cameras of one blob share grp)
  * | 'odd' (not a usual camera symbol: a filled framed symbol such as a rack, or an outsized blob) — every 'odd' and
  * 'dir' goes to the confirmation list. Returns { cams, ignored } where ignored counts specks and red text.
  */
@@ -250,19 +259,26 @@ export function cameras(img, th, blobs, R = READ) {
     else if (b.frame >= R.frameDark && b.fill >= R.frameFill) b.kind = 'framed';
   }
   const sym = f.filter(b => !b.kind).map(b => b.n).sort((a, b) => a - b), med = sym.length ? sym[sym.length >> 1] : medAll;
-  // sizes are "clean" when most symbols are close to the usual size; only then is a double-size blob two cameras
-  // without asking (plan 1: yes; plan 2 mixes small and large single symbols, so each double blob is asked).
-  const clean = sym.filter(n => n / med >= 0.8 && n / med <= 1.25).length >= 0.6 * sym.length;
   const out = []; let ignored = 0, grp = 0;
   for (const b of f) {
     const ratio = b.n / med, s = stats(b.pts);
     if (b.kind === 'text' || (!b.kind && ratio < R.speck)) { ignored++; continue; }
     if (b.kind === 'framed' || ratio > R.oddHi) { out.push({ x: s.x, y: s.y, dir: null, conf: 'odd', why: b.kind === 'framed' ? 'framed' : 'big', px: b.n, ratio: +ratio.toFixed(2) }); continue; }
-    const parts = ratio >= R.pairLo ? kmeans(b.pts, Math.round(ratio)) : [b.pts];
-    const sure = parts.length === 1 || (clean && Math.abs(ratio - Math.round(ratio)) <= 0.2), g = parts.length > 1 ? ++grp : 0;
+    // a larger blob: one large symbol, or touching symbols? Split it into k parts and look at how far apart the parts
+    // are for their size. Two symbols side by side leave their parts far apart; one large symbol cut in two leaves
+    // them close. The largest k whose parts are all clearly apart wins; a borderline split is asked ('pair').
+    let parts = [b.pts], ask = false;
+    if (ratio >= R.pairLo) {
+      for (let k = Math.min(4, Math.round(ratio)); k >= 2; k--) {
+        const ps = kmeans(b.pts, k), sep = minSep(ps);
+        if (sep >= R.sepTwo) { parts = ps; break; }
+        if (sep >= R.sepAsk) { parts = ps; ask = true; break; }
+      }
+    }
+    const g = parts.length > 1 ? ++grp : 0;
     for (const p of parts) {
       const q = stats(p), dir = lensDir(p, R);
-      const cam = { x: q.x, y: q.y, dir: dir === null ? null : Math.round(dir) % 360, conf: !sure ? 'pair' : dir === null ? 'dir' : 'ok', px: p.length / 2, ratio: +ratio.toFixed(2), merged: parts.length > 1 };
+      const cam = { x: q.x, y: q.y, dir: dir === null ? null : Math.round(dir) % 360, conf: ask ? 'pair' : dir === null ? 'dir' : 'ok', px: p.length / 2, ratio: +ratio.toFixed(2), merged: parts.length > 1 };
       if (g) cam.grp = g;
       out.push(cam);
     }

@@ -340,10 +340,10 @@ function drawPlan() {
     tx.setAttribute('transform', 'rotate(-90 ' + x + ' ' + y + ')');
   }
 }
-// 2027-01-01: crowded cameras (a large imported plan) draw smaller so symbols do not hide each other. Factor 1 (as
-// before) unless the median distance between neighbouring cameras on screen is under ~30 px.
+// 2027-01-01: crowded cameras on an imported plan draw smaller so symbols do not hide each other. Factor 1 (as before)
+// for every other plan, and unless the median distance between neighbouring cameras on screen is under ~30 px.
 function iconScale() {
-  const cs = P.cams; if (cs.length < 12) return 1;
+  const cs = P.cams; if (cs.length < 12 || !(P.plan.bg && Number.isFinite(P.plan.bg.bx))) return 1;   // imported plans only
   const k = curK(); if (!k) return 1;
   const d = cs.map(a => { let m = Infinity; for (const b of cs) if (b !== a) m = Math.min(m, Math.hypot(a.x - b.x, a.y - b.y)); return m * S / k; }).sort((a, b) => a - b);
   return clamp(d[d.length >> 1] / 30, coarse ? 0.7 : 0.6, 1);
@@ -1027,7 +1027,7 @@ function applyImport(res) {
   P.plan.rooms = res.rooms.map(r => ({ id: nextId('r'), x: +r.x.toFixed(2), y: +r.y.toFixed(2), w: +r.w.toFixed(2), h: +r.h.toFixed(2), key: 'r_room', n: 0, label: null, excl: false }))
     .filter(r => r.w > 0.5 && r.h > 0.5);
   P.plan.openings = [];
-  Object.assign(P.plan.bg, { wm: clamp(res.bg.wm, C.LIMITS.bgWidth[0], C.LIMITS.bgWidth[1]), bx: res.bg.bx, by: res.bg.by, op: 0.55, show: true });
+  P.plan.bg = Object.assign({}, P.plan.bg, { wm: clamp(res.bg.wm, C.LIMITS.bgWidth[0], C.LIMITS.bgWidth[1]), bx: res.bg.bx, by: res.bg.by, op: 0.55, show: true });
   P.cams = res.cams.map(c => {
     if (c.out) {
       const q = clampToApron(c.x, c.y, P.plan.W, P.plan.H, C), b = ty[O.type];

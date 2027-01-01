@@ -18,7 +18,10 @@ export function openImport(o) {
     far: null, widthM: '', lenM: '', lenAck: false
   };
   let uid = 0;
-  st.cams = reading.cams.map(c => ({ id: ++uid, x: c.x, y: c.y, dir: c.dir, conf: c.conf, why: c.why || '', grp: c.grp || 0, on: c.conf !== 'odd', one: false }));
+  st.cams = reading.cams.map(c => ({ id: ++uid, x: c.x, y: c.y, dir: c.dir, conf: c.conf, why: c.why || '', grp: c.grp || 0, on: c.conf !== 'odd', one: false, ans: false }));
+  // a pair group or an odd symbol counts as answered once the customer acted on it (or kept it as it is)
+  const needs = () => { const seen = new Set(), L = []; for (const c of st.cams) { if (c.conf === 'pair') { if (seen.has(c.grp)) continue; seen.add(c.grp); L.push(c); } else if (c.conf === 'odd') L.push(c); } return L; };
+  const answered = c => c.conf === 'pair' ? st.cams.some(q => q.grp === c.grp && q.ans) : c.ans;
   const resetCuts = () => { st.cuts = RD.partitions(reading.lines, st.b).cuts.map(c => Object.assign(c, { on: true })); };
   resetCuts();
 
@@ -81,18 +84,19 @@ export function openImport(o) {
     const nd = st.cams.filter(c => c.on && c.conf === 'dir').length;
     if (nd) L.push({ k: 'dirs', req: true, done: st.ok.dirs, html: '<b>' + esc(t('impDirQ', { n: nd })) + '</b><span class="help small">' + esc(t('impDirHelp')) + '</span>' + btn('dok', t('impReviewed'), st.ok.dirs) });
     else st.ok.dirs = true;
-    const np = new Set(st.cams.filter(c => c.conf === 'pair').map(c => c.grp)).size;
-    if (np) L.push({ k: 'pairs', req: true, done: st.ok.pairs, html: '<b>' + esc(t('impPairQ', { n: np })) + '</b><span class="help small">' + esc(t('impPairHelp')) + '</span>' + btn('pok', t('impReviewed'), st.ok.pairs) });
-    else st.ok.pairs = true;
-    const no = st.cams.filter(c => c.conf === 'odd').length;
-    if (no) L.push({ k: 'odd', req: true, done: st.ok.odd, html: '<b>' + esc(t('impOddQ', { n: no })) + '</b><span class="help small">' + esc(t('impOddHelp')) + '</span>' + btn('ook', t('impReviewed'), st.ok.odd) });
-    else st.ok.odd = true;
+    const pairs = needs().filter(c => c.conf === 'pair'), pLeft = pairs.filter(c => !answered(c)).length;
+    st.ok.pairs = !pLeft;
+    if (pairs.length) L.push({ k: 'pairs', req: true, done: !pLeft, html: '<b>' + esc(t('impPairQ', { n: pairs.length })) + '</b><span class="help small">' + esc(t('impPairHelp')) + '</span>' + (pLeft ? '<span class="help small">' + esc(t('impLeft', { n: pLeft })) + '</span>' + btn('nextp', t('impNext')) : '') });
+    const odd = needs().filter(c => c.conf === 'odd'), oLeft = odd.filter(c => !answered(c)).length;
+    st.ok.odd = !oLeft;
+    if (odd.length) L.push({ k: 'odd', req: true, done: !oLeft, html: '<b>' + esc(t('impOddQ', { n: odd.length })) + '</b><span class="help small">' + esc(t('impOddHelp')) + '</span>' + (oLeft ? '<span class="help small">' + esc(t('impLeft', { n: oLeft })) + '</span>' + btn('nexto', t('impNext')) : '') });
     const far = m ? active().filter(c => !inside(c) && outM(c) > apronM).length : 0;
     if (far) L.push({ k: 'far', req: true, done: !!st.far, html: '<b>' + esc(t('impFarQ', { n: far, a: apronM })) + '</b>' +
       '<label class="chk"><input type="radio" name="impFar" value="edge"' + (st.far === 'edge' ? ' checked' : '') + '><span>' + esc(t('impFarEdge')) + '</span></label>' +
       '<label class="chk"><input type="radio" name="impFar" value="drop"' + (st.far === 'drop' ? ' checked' : '') + '><span>' + esc(t('impFarDrop')) + '</span></label>' });
     L.push({ k: 'other', req: true, done: st.ok.other, html: '<b>' + esc(t('impOtherQ')) + '</b><span class="help small">' + esc(t('impOtherHelp')) + '</span>' + btn('xok', t('impReviewed'), st.ok.other) });
     if (reading.ignored) L.push({ k: 'info', req: false, done: true, html: '<span class="help small">' + esc(t('impIgnored', { n: reading.ignored })) + '</span>' });
+    L.push({ k: 'note', req: false, done: true, html: '<span class="help small">' + esc(t('impNote')) + '</span>' });
     return { L, far };
   }
   const btn = (a, label, on) => '<button type="button" class="btn ghost sm' + (on ? ' on' : '') + '" data-a="' + a + '"' + (on ? ' aria-pressed="true"' : '') + '>' + (on ? '✓ ' : '') + esc(label) + '</button>';
@@ -119,7 +123,8 @@ export function openImport(o) {
       '<button type="button" class="btn ghost sm" data-a="r-">↺ 15°</button><button type="button" class="btn ghost sm" data-a="r+">↻ 15°</button>' +
       '<button type="button" class="btn ghost sm" data-a="flip">' + esc(t('impFlip')) + '</button>' +
       '<button type="button" class="btn ghost sm" data-a="tog">' + esc(t(c.on ? 'impExclude' : 'impInclude')) + '</button>' +
-      (c.grp ? '<button type="button" class="btn ghost sm" data-a="one">' + esc(t(c.one ? 'impTwo' : 'impOne')) + '</button>' : '') + '</div>';
+      (c.grp ? '<button type="button" class="btn ghost sm" data-a="one">' + esc(t(c.one ? 'impTwo' : 'impOne')) + '</button>' : '') +
+      ((c.conf === 'pair' || c.conf === 'odd') && !answered(c) ? '<button type="button" class="btn ghost sm" data-a="keep">' + esc(t('impKeep')) + '</button>' : '') + '</div>';
   }
 
   /* ---------- drawing */
@@ -142,6 +147,9 @@ export function openImport(o) {
       o2.push('<line data-cut="' + i + '" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="transparent" stroke-width="' + 18 * k + '"/>' +
         '<line pointer-events="none" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="' + (c.on ? '#1E6FD9' : '#9AA4B2') + '" stroke-width="' + (c.on ? 3 : 2) * k + '" stroke-dasharray="' + (c.on ? '' : 4 * k + ' ' + 4 * k) + '"/>');
     });
+    const fs = 13 * k, lbl = (x, y, txt) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="800" style="paint-order:stroke" stroke="#F48C2C" stroke-width="' + 5 * k + '">' + esc(txt) + '</text>';
+    o2.push('<line x1="' + b.x0 + '" y1="' + b.y0 + '" x2="' + b.x1 + '" y2="' + b.y0 + '" stroke="#F48C2C" stroke-width="' + 6 * k + '"/>');   // the width side, drawn solid
+    o2.push(lbl((b.x0 + b.x1) / 2, b.y0 - 14 * k, t('impWLabel')) + lbl(b.x0 - 16 * k, (b.y0 + b.y1) / 2, t('impLLabel')));
     for (const [hx, hy, h] of [[b.x0, b.y0, 'nw'], [b.x1, b.y0, 'ne'], [b.x0, b.y1, 'sw'], [b.x1, b.y1, 'se']])
       o2.push('<circle data-h="' + h + '" cx="' + hx + '" cy="' + hy + '" r="' + 9 * k + '" fill="#fff" stroke="#F48C2C" stroke-width="' + 3 * k + '"/>');
     const m = mpp();
@@ -159,9 +167,14 @@ export function openImport(o) {
     }
     const body = o2.join('');
     svg.innerHTML = st.rot ? '<g id="impG" transform="translate(' + IH + ',0) rotate(90)">' + body + '</g>' : '<g id="impG">' + body + '</g>';
-    if (st.rot) for (const tx of svg.querySelectorAll('text')) tx.setAttribute('transform', 'rotate(-90)');
+    if (st.rot) for (const tx of svg.querySelectorAll('text')) { const x = tx.getAttribute('x'); tx.setAttribute('transform', x === null ? 'rotate(-90)' : 'rotate(-90 ' + x + ' ' + tx.getAttribute('y') + ')'); }
   }
   const redraw = () => { draw(); side(); };
+  function focusOn(c) {
+    const v = st.view, w = Math.min(v.w, Math.max(IW, IH) / 3), h = v.h * w / v.w;
+    const X = st.rot ? IH - c.y : c.x, Y = st.rot ? c.x : c.y;   // image -> view frame (rotated 90° clockwise)
+    st.view = { x: X - w / 2, y: Y - h / 2, w, h };
+  }
 
   /* ---------- pointer: pan, zoom, drag corners and cameras, tap to select / toggle / add */
   const toImg = (cx, cy) => { const g = svg.querySelector('#impG'), p = svg.createSVGPoint(); p.x = cx; p.y = cy; const r = p.matrixTransform(g.getScreenCTM().inverse()); return { x: r.x, y: r.y }; };
@@ -230,12 +243,12 @@ export function openImport(o) {
       case 'balt': { const all = [reading.building].concat(reading.alts).filter(Boolean); st.alt = (st.alt + 1) % all.length; st.b = Object.assign({}, all[st.alt]); resetCuts(); st.ok.building = false; st.ok.cuts = false; break; }
       case 'cok': st.ok.cuts = true; break;
       case 'dok': st.ok.dirs = true; break;
-      case 'pok': st.ok.pairs = true; break;
-      case 'ook': st.ok.odd = true; break;
       case 'xok': st.ok.other = true; break;
       case 'r-': case 'r+': case 'flip': if (c) { c.dir = ((c.dir === null ? 0 : c.dir) + (k === 'r-' ? -15 : k === 'r+' ? 15 : 180) + 360) % 360; if (c.conf === 'dir') c.conf = 'ok'; } break;
-      case 'tog': if (c) c.on = !c.on; break;
-      case 'one': if (c && c.grp) { const v2 = !c.one; st.cams.filter(q => q.grp === c.grp).forEach(q => { q.one = v2; }); } break;
+      case 'tog': if (c) { c.on = !c.on; c.ans = true; } break;
+      case 'one': if (c && c.grp) { const v2 = !c.one; st.cams.filter(q => q.grp === c.grp).forEach(q => { q.one = v2; }); c.ans = true; } break;
+      case 'keep': if (c) c.ans = true; break;
+      case 'nextp': case 'nexto': { const n = needs().find(q => q.conf === (k === 'nextp' ? 'pair' : 'odd') && !answered(q)); if (n) { st.sel = n.id; focusOn(n); } break; }
       default: return;
     }
     redraw();

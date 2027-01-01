@@ -302,7 +302,7 @@ export function openImport(o) {
 
   requestAnimationFrame(() => { st.view = null; redraw(); const w = root.querySelector('#impW'); if (w) w.focus({ preventScroll: true }); });
   // read-only hook for the automated checks (no pixels, no secrets)
-  window.__planImport = { reading: { cams: reading.cams.length, ignored: reading.ignored, building: reading.building, alts: reading.alts.length, cuts: st.cuts.length }, state: st, active, roomsFromCuts };
+  window.__planImport = { reading: { cams: reading.cams.length, ignored: reading.ignored, building: reading.building, alts: reading.alts.length, cuts: st.cuts.length }, state: st, active, roomsFromCuts, select: id => { st.sel = id; redraw(); } };
 }
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

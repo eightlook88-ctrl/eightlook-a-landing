@@ -6,7 +6,7 @@
  *   constantsVersion: "<C.CONSTANTS_VERSION used>", savedAt: "<ISO date>", app: "smart-planner/1",
  *   site:  { fac, area, floors, days, hours, activity, codec },
  *   plan:  { W, H, rooms:[{id,x,y,w,h,key,n,label,excl}], openings:[{id,o,x,y,len}],
- *            bg: null | { dataUrl, ratio, wm, op, show } },
+ *            bg: null | { dataUrl, ratio, wm, op, show, bx?, by? } },   bx/by: image offset in m (imported plan)
  *   cams:  [{ id, type, x, y, dir, fov, range, res, out? }],   out: true = outdoor camera (A1, optional; absent = indoor)
  *   nvr:   { x, y },
  *   state: { userEdited, autoDone, nextId }
@@ -96,6 +96,8 @@ export function parseProject(obj, C) {
   const bg = pl.bg;
   if (bg && typeof bg.dataUrl === 'string' && bg.dataUrl.length <= BG_MAX_CHARS && BG_RE.test(bg.dataUrl)) {
     out.plan.bg = { dataUrl: bg.dataUrl, ratio: num(bg.ratio, 0.05, 20, 1), wm: num(bg.wm, L.bgWidth[0], L.bgWidth[1], W), op: num(bg.op, 0.1, 1, 0.6), show: bg.show !== false };
+    // imported plan (2027-01-01): the image's top-left corner relative to the building, in metres. Absent = 0,0.
+    if (Number.isFinite(bg.bx) || Number.isFinite(bg.by)) { out.plan.bg.bx = num(bg.bx, -L.bgWidth[1], L.bgWidth[1], 0); out.plan.bg.by = num(bg.by, -L.bgWidth[1] * 20, L.bgWidth[1] * 20, 0); }
   }
   const types = C.CAMERA_TYPES;
   const apron = (C.OUTDOOR && C.OUTDOOR.apronM) || 0;

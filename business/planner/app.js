@@ -308,8 +308,11 @@ function viewMargins() {
 const viewMargin = () => viewMargins().join(',');
 function fitView() {
   // margins: covbar at the top (~52 px) and zoom buttons at the bottom (~60 px)
-  const mm = viewMargins(); U.viewM = mm.join(',');
-  const v = { x: -mm[3] * S, y: -mm[0] * S, w: (P.plan.W + mm[1] + mm[3]) * S, h: (P.plan.H + mm[0] + mm[2]) * S };
+  const pm = viewMargins(); U.viewM = pm.join(',');
+  // 2027-01-01: rotated view (90° clockwise) for a long plan on a wide screen. Plan (x, y) is drawn at
+  // (H - y, x), so the screen's north/east/south/west margins are the plan's west/north/east/south ones.
+  const mm = U.rot ? [pm[3], pm[0], pm[1], pm[2]] : pm, PW = U.rot ? P.plan.H : P.plan.W, PH = U.rot ? P.plan.W : P.plan.H;
+  const v = { x: -mm[3] * S, y: -mm[0] * S, w: (PW + mm[1] + mm[3]) * S, h: (PH + mm[0] + mm[2]) * S };
   const r = stageRect();
   if (r.width && r.height) {
     const cb = document.querySelector('.covbar'), topPx = Math.max(52, cb && cb.offsetHeight ? cb.offsetHeight + 12 : 0), botPx = 60, usable = Math.max(60, r.height - topPx - botPx);   // A1: the bar can wrap to 2 rows
@@ -327,7 +330,23 @@ function drawPlan() {
   if (!U.view || (U.viewM && !drag && U.viewM !== viewMargin())) fitView();   // never re-fit under a finger
   const v = U.view;
   svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
-  svg.innerHTML = planMarkup(U.pending === 'out' && U.step === 3 ? { k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3, apron: true } : { k: curK(), p: 'm', edit: true, blind: U.blind && U.step === 3 });
+  const k = curK() * iconScale();
+  const html = planMarkup(U.pending === 'out' && U.step === 3 ? { k, p: 'm', edit: true, blind: U.blind && U.step === 3, apron: true } : { k, p: 'm', edit: true, blind: U.blind && U.step === 3 });
+  if (!U.rot) { svg.innerHTML = html; return; }
+  // one choke point: the whole drawing turns inside one group; texts turn back so they stay readable
+  svg.innerHTML = '<g id="rotG" transform="translate(' + (P.plan.H * S) + ',0) rotate(90)">' + html + '</g>';
+  for (const tx of svg.querySelectorAll('text')) {
+    const x = +tx.getAttribute('x') || 0, y = +tx.getAttribute('y') || 0;
+    tx.setAttribute('transform', 'rotate(-90 ' + x + ' ' + y + ')');
+  }
+}
+// 2027-01-01: crowded cameras (a large imported plan) draw smaller so symbols do not hide each other. Factor 1 (as
+// before) unless the median distance between neighbouring cameras on screen is under ~30 px.
+function iconScale() {
+  const cs = P.cams; if (cs.length < 12) return 1;
+  const k = curK(); if (!k) return 1;
+  const d = cs.map(a => { let m = Infinity; for (const b of cs) if (b !== a) m = Math.min(m, Math.hypot(a.x - b.x, a.y - b.y)); return m * S / k; }).sort((a, b) => a - b);
+  return clamp(d[d.length >> 1] / 30, coarse ? 0.7 : 0.6, 1);
 }
 function staticPlan(widthPx, p) { return staticPlanOf(planCtx(), widthPx, p); }
 
@@ -359,6 +378,8 @@ let drag = null;
 function toSvg(cx, cy) {
   const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
   const r = pt.matrixTransform(svg.getScreenCTM().inverse());
+  // sx/sy: view (screen-frame) units for pan/zoom; x/y: plan metres (rotated view: screen (X, Y) = plan (H - y, x))
+  if (U.rot) return { sx: r.x, sy: r.y, x: r.y / S, y: P.plan.H - r.x / S };
   return { sx: r.x, sy: r.y, x: r.x / S, y: r.y / S };
 }
 function zoomAt(f, sx, sy) {
@@ -520,6 +541,21 @@ const zoomCenter = f => { const v = U.view; zoomAt(f, v.x + v.w / 2, v.y + v.h /
 $('zIn').addEventListener('click', () => zoomCenter(1 / 1.25));
 $('zOut').addEventListener('click', () => zoomCenter(1.25));
 $('zFit').addEventListener('click', () => { fitView(); scheduleRender(); });
+// 2027-01-01: turn the view (long plans on wide screens) and give the plan the whole work area. View only.
+function setRot(on) { U.rot = !!on; $('zRot').setAttribute('aria-pressed', U.rot ? 'true' : 'false'); fitView(); scheduleRender(); save(); }
+$('zRot').addEventListener('click', () => setRot(!U.rot));
+function setBig(on) {
+  U.big = !!on; document.body.classList.toggle('big-stage', U.big); $('zBig').setAttribute('aria-pressed', U.big ? 'true' : 'false');
+  requestAnimationFrame(() => { layoutWork(); fitView(); scheduleRender(); });
+}
+$('zBig').addEventListener('click', () => setBig(!U.big));
+// a long plan whose long side runs across a screen that is the other way round: turn it (only for imported plans,
+// so every template opens exactly as before)
+function autoRot() {
+  const r = stageRect(); if (!r.width || !r.height || !(P.plan.bg && Number.isFinite(P.plan.bg.bx))) return;
+  const planTall = P.plan.H > P.plan.W * 1.3, planWide = P.plan.W > P.plan.H * 1.3, stageWide = r.width > r.height * 1.1, stageTall = r.height > r.width * 1.1;
+  setRot((planTall && stageWide) || (planWide && stageTall));
+}
 
 // Cameras snap to a 0.25 m grid, and onto a wall (0.2 m inside the room) when dropped within 0.4 m of it.
 const CAM_SNAP_M = 0.25, CAM_WALL_SNAP_M = 0.4, CAM_WALL_INSET_M = 0.2;
@@ -950,6 +986,9 @@ $('inFile').addEventListener('change', function () {
       const cv = document.createElement('canvas');
       cv.width = Math.max(1, Math.round(img.naturalWidth * sc)); cv.height = Math.max(1, Math.round(img.naturalHeight * sc));
       const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      // 2027-01-01: the pixels for "Read my plan" stay in memory only, before the lossy WebP encode (never stored)
+      try { U.impPix = g.getImageData(0, 0, cv.width, cv.height); } catch (e) { U.impPix = null; }
+      $('readBox').hidden = !U.impPix;
       let url = cv.toDataURL('image/webp', 0.8);
       if (!/^data:image\/webp/.test(url)) url = cv.toDataURL('image/jpeg', 0.82);
       const ratio = img.naturalHeight / img.naturalWidth;
@@ -970,7 +1009,42 @@ $('inBgW').addEventListener('change', function () {
 });
 $('inBgO').addEventListener('input', function () { if (P.plan.bg) { P.plan.bg.op = this.value / 100; save(); scheduleRender(); } });
 $('chkBg').addEventListener('change', function () { if (P.plan.bg) { P.plan.bg.show = this.checked; save(); scheduleRender(); } });
-$('btnBgDel').addEventListener('click', () => { P.plan.bg = null; $('inFile').value = ''; $('upMsg').textContent = ''; changed(); syncBg(); scheduleRender(); });
+$('btnBgDel').addEventListener('click', () => { P.plan.bg = null; U.impPix = null; $('readBox').hidden = true; $('inFile').value = ''; $('upMsg').textContent = ''; changed(); syncBg(); scheduleRender(); });
+
+/* ------------------------------------------------------------------ read an uploaded plan (2027-01-01, phase 1)
+ * The reading runs on this device (engine/plan-read.js, loaded only when asked). The review screen (import-ui.js)
+ * lists everything it is unsure about; nothing reaches the project until the customer confirms the scale and every
+ * question. Then one step: the building, rooms and cameras replace the design (undo restores it). */
+$('btnRead').addEventListener('click', async () => {
+  if (!U.impPix || !P.plan.bg) return;
+  const [ui, rd] = await Promise.all([import('./import-ui.js'), import('./engine/plan-read.js')]);
+  ui.openImport({ pix: U.impPix, bgUrl: P.plan.bg.dataUrl, read: rd, C, t, lang: U.lang, dir: I18N[U.lang].dir, current: { cams: P.cams.length, rooms: P.plan.rooms.length }, apply: applyImport });
+});
+function applyImport(res) {
+  const L = C.LIMITS.planSide, ty = C.CAMERA_TYPES, O = C.OUTDOOR;
+  commit();                                                  // the design so far stays one undo step away
+  P.plan.W = clamp(+res.W.toFixed(2), L[0], L[1]); P.plan.H = clamp(+res.H.toFixed(2), L[0], L[1]);
+  P.plan.rooms = res.rooms.map(r => ({ id: nextId('r'), x: +r.x.toFixed(2), y: +r.y.toFixed(2), w: +r.w.toFixed(2), h: +r.h.toFixed(2), key: 'r_room', n: 0, label: null, excl: false }))
+    .filter(r => r.w > 0.5 && r.h > 0.5);
+  P.plan.openings = [];
+  Object.assign(P.plan.bg, { wm: clamp(res.bg.wm, C.LIMITS.bgWidth[0], C.LIMITS.bgWidth[1]), bx: res.bg.bx, by: res.bg.by, op: 0.55, show: true });
+  P.cams = res.cams.map(c => {
+    if (c.out) {
+      const q = clampToApron(c.x, c.y, P.plan.W, P.plan.H, C), b = ty[O.type];
+      return { id: nextId('c'), type: O.type, x: q.x, y: q.y, dir: c.dir === null ? outwardDir(q.x, q.y, P.plan.W, P.plan.H) : c.dir, fov: clamp(O.fov, b.minFov, b.maxFov), range: O.rangeM, res: b.res, out: true };
+    }
+    const x = clamp(c.x, 0, P.plan.W), y = clamp(c.y, 0, P.plan.H), r = roomAt(P.plan.rooms, x, y), b = ty.bullet;
+    const dir = c.dir !== null ? c.dir : r ? Math.round(normDeg(Math.atan2(r.y + r.h / 2 - y, r.x + r.w / 2 - x) * 180 / Math.PI)) % 360 : 0;
+    return { id: nextId('c'), type: 'bullet', x, y, dir, fov: b.fov, range: b.range, res: b.res };
+  });
+  P.nvr = defaultNvr(P.plan.rooms, C);
+  P.site.area = Math.round(clamp(P.plan.W * P.plan.H, C.LIMITS.area[0], C.LIMITS.area[1]));
+  P.state.autoDone = true; P.state.userEdited = true;          // step 3 keeps these cameras (no automatic placement)
+  U.sel = null; U.selRoom = null; U.view = null; U.rot = undefined;
+  changed(); syncSize(); syncBg(); syncInputs(); updateStep1();
+  toast(t('impDone', { n: P.cams.length }));
+  go(3);
+}
 
 /* ------------------------------------------------------------------ step 1 */
 function buildFacs() {
@@ -1396,7 +1470,7 @@ function refreshStep(langOnly) {
   $('stepOf').textContent = t('stepOf', { a: n, b: STEPS });
   updateToolHelp();
   layoutWork();
-  if (n === 2 || n === 3) { if (!U.view) fitView(); renderWork(); requestAnimationFrame(() => { layoutWork(); if (!langOnly) fitView(); renderWork(); }); }
+  if (n === 2 || n === 3) { if (!U.view) fitView(); renderWork(); requestAnimationFrame(() => { layoutWork(); if (U.rot === undefined) autoRot(); if (!langOnly) fitView(); renderWork(); }); }
   if (n === 3) updateCovHint();
   else document.body.classList.remove('has-sel');
   if (n === 4) open3D(); else if (v3) v3.pause();
@@ -1465,7 +1539,7 @@ if (EDIT) EDIT.start();
 
 // Read-only hook for automated checks (no secrets, nothing sent).
 window.__planner = {
-  get project() { return P; }, get ui() { return U; },
+  get project() { return P; }, get ui() { return U; }, rot: on => setRot(on), big: on => setBig(on),
   coverage: () => cov(), bom: () => bom(), message: () => waText(), go, constants: C, sceneLoaded: () => !!v3,
   weak: () => weakNow(), advice: () => advice(),
   undo, redo, history: () => ({ past: HIST.past.length, future: HIST.future.length }), code: () => projectCode(), preview: PREVIEW

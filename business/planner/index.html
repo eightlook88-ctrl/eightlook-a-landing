@@ -135,6 +135,8 @@
               <button type="button" id="zIn" data-i18n-aria="zoomIn" data-i18n-title="zoomIn">+</button>
               <button type="button" id="zOut" data-i18n-aria="zoomOut" data-i18n-title="zoomOut">−</button>
               <button type="button" id="zFit" data-i18n-aria="zoomFit" data-i18n-title="zoomFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+              <button type="button" id="zRot" aria-pressed="false" data-i18n-aria="rotView" data-i18n-title="rotView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+              <button type="button" id="zBig" class="hide-m" aria-pressed="false" data-i18n-aria="bigView" data-i18n-title="bigView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg></button>
             </div>
           </div>
         </div>
@@ -176,6 +178,10 @@
               <label class="btn pri file wide"><input type="file" id="inFile" accept="image/png,image/jpeg,image/webp"><span data-i18n="uploadBtn"></span></label>
               <p class="help small" data-i18n="uploadPdfNote"></p>
               <p class="warn" id="upMsg" role="status"></p>
+              <div class="read-box" id="readBox" hidden>
+                <button class="btn pri wide" type="button" id="btnRead" data-i18n="readBtn"></button>
+                <p class="help small" data-i18n="readNote"></p>
+              </div>
               <div id="bgCtl">
                 <label class="chk"><input type="checkbox" id="chkBg" checked><span data-i18n="bgShow"></span></label>
                 <label class="lbl"><span data-i18n="bgWidth"></span><input id="inBgW" type="number" min="5" max="400" step="0.5" inputmode="decimal"></label>

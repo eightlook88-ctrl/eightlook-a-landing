@@ -1,0 +1,298 @@
+/* EightLook Smart Planner: review screen for a read plan (2027-01-01, phase 1). Loaded only when the customer taps
+ * «حلّل المخطط على جهازك». Everything happens on this device: no network, no storage of the pixels.
+ * The screen shows what engine/plan-read.js found on the image and lists every point it is unsure of. Nothing is
+ * transferred until the scale is entered and every question is answered; then `apply` (app.js) builds the project. */
+
+const NS = 'http://www.w3.org/2000/svg';
+let open = null;   // one review at a time
+
+export function openImport(o) {
+  if (open) return;
+  const { pix, bgUrl, read: RD, C, t, dir } = o;
+  const reading = RD.readPlan(pix);
+  const IW = pix.width, IH = pix.height, apronM = C.OUTDOOR.apronM;
+  const st = {
+    b: reading.building ? Object.assign({}, reading.building) : { x0: IW * 0.2, y0: IH * 0.2, x1: IW * 0.8, y1: IH * 0.8, guess: true },
+    alt: 0, cuts: [], cams: [], sel: null, adding: false, rot: false, view: null,
+    ok: { scale: false, building: false, cuts: false, dirs: false, pairs: false, odd: false, other: false },
+    far: null, widthM: '', lenM: '', lenAck: false
+  };
+  let uid = 0;
+  st.cams = reading.cams.map(c => ({ id: ++uid, x: c.x, y: c.y, dir: c.dir, conf: c.conf, why: c.why || '', grp: c.grp || 0, on: c.conf !== 'odd', one: false }));
+  const resetCuts = () => { st.cuts = RD.partitions(reading.lines, st.b).cuts.map(c => Object.assign(c, { on: true })); };
+  resetCuts();
+
+  /* ---------- DOM */
+  const root = document.createElement('div');
+  root.className = 'imp'; root.setAttribute('dir', dir); root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', t('impTitle'));
+  root.innerHTML =
+    '<header class="imp-h"><div><b>' + esc(t('impTitle')) + '</b><small>' + esc(t('impPriv')) + '</small></div>' +
+    '<button type="button" class="btn ghost sm" data-a="close">' + esc(t('impClose')) + '</button></header>' +
+    '<div class="imp-body"><div class="imp-stage"><svg id="impSvg" xmlns="' + NS + '"></svg>' +
+    '<div class="imp-tools"><button type="button" class="btn ghost sm" data-a="add" aria-pressed="false">' + esc(t('impAdd')) + '</button>' +
+    '<button type="button" data-a="zin" aria-label="+">+</button><button type="button" data-a="zout" aria-label="−">−</button>' +
+    '<button type="button" data-a="fit" aria-label="' + esc(t('zoomFit')) + '">⤢</button><button type="button" data-a="rot" aria-label="' + esc(t('rotView')) + '">⟲</button></div>' +
+    '<p class="imp-legend">' + esc(t('impLegend')) + '</p></div>' +
+    '<aside class="imp-side"><p class="imp-sum" id="impSum"></p><div class="imp-selbox" id="impSel" hidden></div><ol class="imp-asks" id="impAsks"></ol>' +
+    '<p class="warn" id="impRepl"></p><button type="button" class="btn pri wide" data-a="apply" id="impApply" disabled>' + esc(t('impApply')) + '</button>' +
+    '<button type="button" class="btn ghost wide" data-a="close">' + esc(t('impManual')) + '</button></aside></div>';
+  document.body.appendChild(root); document.body.classList.add('imp-open');
+  open = root;
+  const svg = root.querySelector('#impSvg');
+  const $q = s => root.querySelector(s);
+
+  /* ---------- geometry helpers */
+  const bw = () => st.b.x1 - st.b.x0, bh = () => st.b.y1 - st.b.y0;
+  const mpp = () => { const w = parseFloat(String(st.widthM).replace(',', '.')); return w > 0 ? w / bw() : 0; };
+  const lenOk = () => {
+    const L = parseFloat(String(st.lenM).replace(',', '.')); if (!(L > 0) || !mpp()) return { has: false, diff: 0 };
+    const exp = bh() * mpp(); return { has: true, diff: Math.abs(L - exp) / exp, exp };
+  };
+  const inside = c => c.x > st.b.x0 && c.x < st.b.x1 && c.y > st.b.y0 && c.y < st.b.y1;
+  const outM = c => { const m = mpp(); return m ? Math.max(st.b.x0 - c.x, c.x - st.b.x1, st.b.y0 - c.y, c.y - st.b.y1, 0) * m : 0; };
+  const active = () => {   // the cameras that would be transferred (pairs marked "one camera" collapse to the first)
+    const seen = new Set(), out = [];
+    for (const c of st.cams) {
+      if (!c.on) continue;
+      if (c.grp && c.one) { if (seen.has(c.grp)) continue; seen.add(c.grp); const g = st.cams.filter(q => q.grp === c.grp); out.push(Object.assign({}, c, { x: avg(g, 'x'), y: avg(g, 'y'), dir: null })); continue; }
+      out.push(c);
+    }
+    return out;
+  };
+
+  /* ---------- questions */
+  function asks() {
+    const L = [], m = mpp(), lo = lenOk(), W = bw() * m, H = bh() * m;
+    const rng = m && W >= 5 && W <= 200 && H >= 5 && H <= 200;
+    const scaleOk = rng && (!lo.has || lo.diff <= 0.03 || st.lenAck);
+    st.ok.scale = scaleOk;
+    L.push({ k: 'scale', req: true, done: scaleOk, html:
+      '<b>' + esc(t('impScaleQ')) + '</b><span class="help small">' + esc(t('impScaleHelp')) + '</span>' +
+      '<label class="lbl"><span>' + esc(t('impWidth')) + '</span><input id="impW" type="number" inputmode="decimal" min="5" max="200" step="0.01" value="' + esc(st.widthM) + '"></label>' +
+      '<label class="lbl"><span>' + esc(t('impLen')) + '</span><input id="impL" type="number" inputmode="decimal" min="5" max="200" step="0.01" value="' + esc(st.lenM) + '"></label>' +
+      (m && !rng ? '<span class="warn">' + esc(t('impRange', { w: fx(W), h: fx(H) })) + '</span>' : '') +
+      (m && rng ? '<span class="help small">' + esc(t('impSize', { w: fx(W), h: fx(H) })) + '</span>' : '') +
+      (lo.has && lo.diff > 0.03 ? '<span class="warn">' + esc(t('impLenDiff', { p: Math.round(lo.diff * 100), e: fx(lo.exp) })) + '</span><label class="chk"><input type="checkbox" id="impLAck"' + (st.lenAck ? ' checked' : '') + '><span>' + esc(t('impLenAck')) + '</span></label>' : '') });
+    L.push({ k: 'building', req: true, done: st.ok.building, html: '<b>' + esc(t(st.b.guess ? 'impBldGuess' : 'impBldQ')) + '</b><span class="help small">' + esc(t('impBldHelp')) + '</span>' +
+      btn('bok', t('impYes'), st.ok.building) + (reading.alts.length ? btn('balt', t('impBldAlt')) : '') });
+    const nc = st.cuts.length;
+    if (nc) L.push({ k: 'cuts', req: true, done: st.ok.cuts, html: '<b>' + esc(t('impCutsQ', { n: st.cuts.filter(c => c.on).length, m: nc })) + '</b><span class="help small">' + esc(t('impCutsHelp')) + '</span>' + btn('cok', t('impReviewed'), st.ok.cuts) });
+    else st.ok.cuts = true;
+    const nd = st.cams.filter(c => c.on && c.conf === 'dir').length;
+    if (nd) L.push({ k: 'dirs', req: true, done: st.ok.dirs, html: '<b>' + esc(t('impDirQ', { n: nd })) + '</b><span class="help small">' + esc(t('impDirHelp')) + '</span>' + btn('dok', t('impReviewed'), st.ok.dirs) });
+    else st.ok.dirs = true;
+    const np = new Set(st.cams.filter(c => c.conf === 'pair').map(c => c.grp)).size;
+    if (np) L.push({ k: 'pairs', req: true, done: st.ok.pairs, html: '<b>' + esc(t('impPairQ', { n: np })) + '</b><span class="help small">' + esc(t('impPairHelp')) + '</span>' + btn('pok', t('impReviewed'), st.ok.pairs) });
+    else st.ok.pairs = true;
+    const no = st.cams.filter(c => c.conf === 'odd').length;
+    if (no) L.push({ k: 'odd', req: true, done: st.ok.odd, html: '<b>' + esc(t('impOddQ', { n: no })) + '</b><span class="help small">' + esc(t('impOddHelp')) + '</span>' + btn('ook', t('impReviewed'), st.ok.odd) });
+    else st.ok.odd = true;
+    const far = m ? active().filter(c => !inside(c) && outM(c) > apronM).length : 0;
+    if (far) L.push({ k: 'far', req: true, done: !!st.far, html: '<b>' + esc(t('impFarQ', { n: far, a: apronM })) + '</b>' +
+      '<label class="chk"><input type="radio" name="impFar" value="edge"' + (st.far === 'edge' ? ' checked' : '') + '><span>' + esc(t('impFarEdge')) + '</span></label>' +
+      '<label class="chk"><input type="radio" name="impFar" value="drop"' + (st.far === 'drop' ? ' checked' : '') + '><span>' + esc(t('impFarDrop')) + '</span></label>' });
+    L.push({ k: 'other', req: true, done: st.ok.other, html: '<b>' + esc(t('impOtherQ')) + '</b><span class="help small">' + esc(t('impOtherHelp')) + '</span>' + btn('xok', t('impReviewed'), st.ok.other) });
+    if (reading.ignored) L.push({ k: 'info', req: false, done: true, html: '<span class="help small">' + esc(t('impIgnored', { n: reading.ignored })) + '</span>' });
+    return { L, far };
+  }
+  const btn = (a, label, on) => '<button type="button" class="btn ghost sm' + (on ? ' on' : '') + '" data-a="' + a + '"' + (on ? ' aria-pressed="true"' : '') + '>' + (on ? '✓ ' : '') + esc(label) + '</button>';
+
+  function side() {
+    const { L } = asks();
+    const box = $q('#impAsks'), fA = document.activeElement && document.activeElement.id;
+    box.innerHTML = L.map(q => '<li class="imp-ask' + (q.done ? ' done' : q.req ? ' need' : '') + '" data-k="' + q.k + '">' + q.html + '</li>').join('');
+    if (fA && root.querySelector('#' + fA)) { const el = root.querySelector('#' + fA); el.focus(); if (el.setSelectionRange && el.type === 'text') el.setSelectionRange(el.value.length, el.value.length); }
+    const act = active(), m = mpp();
+    const nin = act.filter(inside).length, nout = act.length - nin;
+    const nfar = m ? act.filter(c => !inside(c) && outM(c) > apronM).length : 0;
+    $q('#impSum').textContent = t('impSum', { a: act.length, i: nin, o: nout, x: st.cams.length - act.length + (st.far === 'drop' ? nfar : 0) });
+    const ready = L.every(q => !q.req || q.done);
+    $q('#impApply').disabled = !ready;
+    $q('#impRepl').textContent = o.current.cams || o.current.rooms ? t('impReplace', { n: o.current.cams }) : '';
+    selBox();
+  }
+  function selBox() {
+    const c = st.cams.find(q => q.id === st.sel), el = $q('#impSel');
+    if (!c) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    el.innerHTML = '<b>' + esc(t('impSelT')) + '</b><div class="row">' +
+      '<button type="button" class="btn ghost sm" data-a="r-">↺ 15°</button><button type="button" class="btn ghost sm" data-a="r+">↻ 15°</button>' +
+      '<button type="button" class="btn ghost sm" data-a="flip">' + esc(t('impFlip')) + '</button>' +
+      '<button type="button" class="btn ghost sm" data-a="tog">' + esc(t(c.on ? 'impExclude' : 'impInclude')) + '</button>' +
+      (c.grp ? '<button type="button" class="btn ghost sm" data-a="one">' + esc(t(c.one ? 'impTwo' : 'impOne')) + '</button>' : '') + '</div>';
+  }
+
+  /* ---------- drawing */
+  function fit() {
+    const r = svg.getBoundingClientRect();
+    st.rot = st.rotUser !== undefined ? st.rotUser : (r.width > r.height * 1.1 && IH > IW * 1.3) || (r.height > r.width * 1.1 && IW > IH * 1.3);
+    const w = st.rot ? IH : IW, h = st.rot ? IW : IH, pad = 0.03 * Math.max(w, h);
+    st.view = { x: -pad, y: -pad, w: w + 2 * pad, h: h + 2 * pad };
+  }
+  function draw() {
+    if (!st.view) fit();
+    const v = st.view, r = svg.getBoundingClientRect(), k = r.width ? Math.max(v.w / r.width, v.h / r.height) : 1;
+    svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
+    const o2 = [];
+    o2.push('<image href="' + bgUrl + '" x="0" y="0" width="' + IW + '" height="' + IH + '" opacity="0.75"/>');
+    const b = st.b;
+    o2.push('<rect x="' + b.x0 + '" y="' + b.y0 + '" width="' + bw() + '" height="' + bh() + '" fill="#F48C2C" fill-opacity="0.06" stroke="#F48C2C" stroke-width="' + 3 * k + '" stroke-dasharray="' + 10 * k + ' ' + 6 * k + '"/>');
+    st.cuts.forEach((c, i) => {
+      const xy = c.o === 'h' ? [c.a, c.k, c.b, c.k] : [c.k, c.a, c.k, c.b];
+      o2.push('<line data-cut="' + i + '" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="transparent" stroke-width="' + 18 * k + '"/>' +
+        '<line pointer-events="none" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="' + (c.on ? '#1E6FD9' : '#9AA4B2') + '" stroke-width="' + (c.on ? 3 : 2) * k + '" stroke-dasharray="' + (c.on ? '' : 4 * k + ' ' + 4 * k) + '"/>');
+    });
+    for (const [hx, hy, h] of [[b.x0, b.y0, 'nw'], [b.x1, b.y0, 'ne'], [b.x0, b.y1, 'sw'], [b.x1, b.y1, 'se']])
+      o2.push('<circle data-h="' + h + '" cx="' + hx + '" cy="' + hy + '" r="' + 9 * k + '" fill="#fff" stroke="#F48C2C" stroke-width="' + 3 * k + '"/>');
+    const m = mpp();
+    for (const c of st.cams) {
+      const col = !c.on ? '#C62828' : c.conf === 'ok' ? '#17803D' : '#E08600';
+      const far = c.on && m && !inside(c) && outM(c) > apronM;
+      const rr = 8 * k, sel = st.sel === c.id;
+      let g = '<g data-cam="' + c.id + '" transform="translate(' + c.x + ' ' + c.y + ')"><circle r="' + 16 * k + '" fill="transparent"/>';
+      if (c.on && c.dir !== null && !(c.grp && c.one)) { const a = c.dir * Math.PI / 180; g += '<line x1="0" y1="0" x2="' + Math.cos(a) * 24 * k + '" y2="' + Math.sin(a) * 24 * k + '" stroke="' + col + '" stroke-width="' + 3 * k + '" stroke-linecap="round"/>'; }
+      g += '<circle r="' + rr + '" fill="' + (c.on ? '#fff' : '#FDECEA') + '" stroke="' + col + '" stroke-width="' + (sel ? 4 : 2.5) * k + '"' + (far ? ' stroke-dasharray="' + 3 * k + ' ' + 2 * k + '"' : '') + '/>';
+      if (!c.on) g += '<path d="M' + -rr * .6 + ' ' + -rr * .6 + 'L' + rr * .6 + ' ' + rr * .6 + 'M' + rr * .6 + ' ' + -rr * .6 + 'L' + -rr * .6 + ' ' + rr * .6 + '" stroke="#C62828" stroke-width="' + 2 * k + '"/>';
+      else if (c.conf !== 'ok') g += '<text font-size="' + 11 * k + '" text-anchor="middle" dominant-baseline="central" fill="' + col + '" font-weight="800">?</text>';
+      if (sel) g += '<circle r="' + 13 * k + '" fill="none" stroke="#111" stroke-width="' + 1.5 * k + '"/>';
+      o2.push(g + '</g>');
+    }
+    const body = o2.join('');
+    svg.innerHTML = st.rot ? '<g id="impG" transform="translate(' + IH + ',0) rotate(90)">' + body + '</g>' : '<g id="impG">' + body + '</g>';
+    if (st.rot) for (const tx of svg.querySelectorAll('text')) tx.setAttribute('transform', 'rotate(-90)');
+  }
+  const redraw = () => { draw(); side(); };
+
+  /* ---------- pointer: pan, zoom, drag corners and cameras, tap to select / toggle / add */
+  const toImg = (cx, cy) => { const g = svg.querySelector('#impG'), p = svg.createSVGPoint(); p.x = cx; p.y = cy; const r = p.matrixTransform(g.getScreenCTM().inverse()); return { x: r.x, y: r.y }; };
+  const toView = (cx, cy) => { const p = svg.createSVGPoint(); p.x = cx; p.y = cy; const r = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: r.x, y: r.y }; };
+  const zoomAt = (f, x, y) => { const v = st.view, nw = Math.min(Math.max(v.w * f, 40), Math.max(IW, IH) * 3); f = nw / v.w; st.view = { x: x - (x - v.x) * f, y: y - (y - v.y) * f, w: v.w * f, h: v.h * f }; draw(); };
+  let drag = null; const ptrs = new Map();
+  svg.addEventListener('pointerdown', e => {
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 2) { const [a, b2] = [...ptrs.values()]; drag = { kind: 'pinch', d0: Math.hypot(a.x - b2.x, a.y - b2.y), v0: Object.assign({}, st.view) }; return; }
+    svg.setPointerCapture(e.pointerId);
+    const el = e.target.closest('[data-cam],[data-h],[data-cut]'), p = toImg(e.clientX, e.clientY);
+    if (el && el.hasAttribute('data-cam')) { const c = st.cams.find(q => q.id === +el.getAttribute('data-cam')); drag = { kind: 'cam', c, sx: e.clientX, sy: e.clientY, moved: false, ox: p.x - c.x, oy: p.y - c.y }; return; }
+    if (el && el.hasAttribute('data-h')) { drag = { kind: 'h', h: el.getAttribute('data-h') }; return; }
+    if (el && el.hasAttribute('data-cut')) { drag = { kind: 'cut', i: +el.getAttribute('data-cut'), sx: e.clientX, sy: e.clientY }; return; }
+    drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, v0: Object.assign({}, st.view), moved: false, p };
+  });
+  svg.addEventListener('pointermove', e => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!drag) return;
+    if (drag.kind === 'pinch' && ptrs.size === 2) { const [a, b2] = [...ptrs.values()], d = Math.hypot(a.x - b2.x, a.y - b2.y), m = toView((a.x + b2.x) / 2, (a.y + b2.y) / 2); st.view = Object.assign({}, drag.v0); zoomAt(drag.d0 / d, m.x, m.y); return; }
+    const p = toImg(e.clientX, e.clientY);
+    if (drag.kind === 'pan') {
+      const r = svg.getBoundingClientRect(), v = drag.v0, k = Math.max(v.w / r.width, v.h / r.height), dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+      if (drag.moved) { st.view = { x: v.x - dx * k, y: v.y - dy * k, w: v.w, h: v.h }; draw(); }
+    } else if (drag.kind === 'cam') {
+      if (Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) > 5) drag.moved = true;
+      if (drag.moved) { drag.c.x = clamp(p.x - drag.ox, 0, IW); drag.c.y = clamp(p.y - drag.oy, 0, IH); draw(); }
+    } else if (drag.kind === 'h') {
+      const b = st.b, h = drag.h, MIN = 20;
+      if (h[1] === 'w') b.x0 = clamp(p.x, 0, b.x1 - MIN); else b.x1 = clamp(p.x, b.x0 + MIN, IW);
+      if (h[0] === 'n') b.y0 = clamp(p.y, 0, b.y1 - MIN); else b.y1 = clamp(p.y, b.y0 + MIN, IH);
+      draw();
+    }
+  });
+  const end = e => {
+    ptrs.delete(e.pointerId);
+    const d = drag; drag = null; if (!d) return;
+    if (d.kind === 'cam') { if (!d.moved) st.sel = st.sel === d.c.id ? null : d.c.id; redraw(); }
+    else if (d.kind === 'h') { delete st.b.guess; resetCuts(); st.ok.cuts = false; st.ok.building = false; redraw(); }
+    else if (d.kind === 'cut') { const c = st.cuts[d.i]; c.on = !c.on; redraw(); }
+    else if (d.kind === 'pan' && !d.moved) {
+      if (st.adding) { const c = { id: ++uid, x: d.p.x, y: d.p.y, dir: 0, conf: 'ok', why: 'user', grp: 0, on: true, one: false }; st.cams.push(c); st.sel = c.id; setAdding(false); }
+      else st.sel = null;
+      redraw();
+    }
+  };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('wheel', e => { e.preventDefault(); const p = toView(e.clientX, e.clientY); zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, p.x, p.y); }, { passive: false });
+  const setAdding = on => { st.adding = on; $q('[data-a="add"]').setAttribute('aria-pressed', on ? 'true' : 'false'); root.classList.toggle('imp-adding', on); };
+
+  /* ---------- buttons and inputs */
+  root.addEventListener('click', e => {
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    const k = a.getAttribute('data-a'), c = st.cams.find(q => q.id === st.sel);
+    const v = st.view;
+    switch (k) {
+      case 'close': close(); return;
+      case 'apply': doApply(); return;
+      case 'add': setAdding(!st.adding); return;
+      case 'zin': zoomAt(1 / 1.25, v.x + v.w / 2, v.y + v.h / 2); return;
+      case 'zout': zoomAt(1.25, v.x + v.w / 2, v.y + v.h / 2); return;
+      case 'fit': fit(); draw(); return;
+      case 'rot': st.rotUser = !st.rot; fit(); draw(); return;
+      case 'bok': st.ok.building = true; delete st.b.guess; break;
+      case 'balt': { const all = [reading.building].concat(reading.alts).filter(Boolean); st.alt = (st.alt + 1) % all.length; st.b = Object.assign({}, all[st.alt]); resetCuts(); st.ok.building = false; st.ok.cuts = false; break; }
+      case 'cok': st.ok.cuts = true; break;
+      case 'dok': st.ok.dirs = true; break;
+      case 'pok': st.ok.pairs = true; break;
+      case 'ook': st.ok.odd = true; break;
+      case 'xok': st.ok.other = true; break;
+      case 'r-': case 'r+': case 'flip': if (c) { c.dir = ((c.dir === null ? 0 : c.dir) + (k === 'r-' ? -15 : k === 'r+' ? 15 : 180) + 360) % 360; if (c.conf === 'dir') c.conf = 'ok'; } break;
+      case 'tog': if (c) c.on = !c.on; break;
+      case 'one': if (c && c.grp) { const v2 = !c.one; st.cams.filter(q => q.grp === c.grp).forEach(q => { q.one = v2; }); } break;
+      default: return;
+    }
+    redraw();
+  });
+  root.addEventListener('input', e => {
+    if (e.target.id === 'impW') { st.widthM = e.target.value; st.lenAck = false; draw(); side(); }
+    else if (e.target.id === 'impL') { st.lenM = e.target.value; st.lenAck = false; side(); }
+  });
+  root.addEventListener('change', e => {
+    if (e.target.id === 'impLAck') { st.lenAck = e.target.checked; side(); }
+    else if (e.target.name === 'impFar') { st.far = e.target.value; redraw(); }
+  });
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  const onResize = () => { st.view = null; draw(); };
+  window.addEventListener('resize', onResize);
+
+  function doApply() {
+    if ($q('#impApply').disabled) return;
+    const m = mpp(), cams = [];
+    for (const c of active()) {
+      const far = !inside(c) && outM(c) > apronM;
+      if (far && st.far === 'drop') continue;
+      cams.push(c);
+    }
+    const res = RD.toPlan(reading, { building: st.b, rooms: roomsFromCuts(), cams: cams.map(c => ({ x: c.x, y: c.y, dir: c.dir })) }, m, Infinity);
+    // toPlan with an infinite band marks every camera outside the building as outdoor; app.js clamps those beyond the
+    // band onto its edge (the customer chose «ضعها على الحافة» for them, or there are none).
+    close();
+    o.apply(res);
+  }
+  // rooms = the building split by the accepted cuts (guillotine order as read; a cut switched off is skipped)
+  function roomsFromCuts() {
+    let rooms = [Object.assign({}, st.b)];
+    for (const c of st.cuts) {
+      if (!c.on) continue;
+      const next = [];
+      for (const r of rooms) {
+        if (c.o === 'h' && c.k > r.y0 + 1 && c.k < r.y1 - 1 && c.a <= r.x0 + 6 && c.b >= r.x1 - 6) { next.push({ x0: r.x0, x1: r.x1, y0: r.y0, y1: c.k }, { x0: r.x0, x1: r.x1, y0: c.k, y1: r.y1 }); }
+        else if (c.o === 'v' && c.k > r.x0 + 1 && c.k < r.x1 - 1 && c.a <= r.y0 + 6 && c.b >= r.y1 - 6) { next.push({ x0: r.x0, x1: c.k, y0: r.y0, y1: r.y1 }, { x0: c.k, x1: r.x1, y0: r.y0, y1: r.y1 }); }
+        else next.push(r);
+      }
+      rooms = next;
+    }
+    return rooms;
+  }
+  function close() {
+    document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize);
+    root.remove(); document.body.classList.remove('imp-open'); open = null;
+  }
+
+  requestAnimationFrame(() => { st.view = null; redraw(); const w = root.querySelector('#impW'); if (w) w.focus({ preventScroll: true }); });
+  // read-only hook for the automated checks (no pixels, no secrets)
+  window.__planImport = { reading: { cams: reading.cams.length, ignored: reading.ignored, building: reading.building, alts: reading.alts.length, cuts: st.cuts.length }, state: st, active, roomsFromCuts };
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const fx = v => (Math.round(v * 10) / 10).toString();
+const avg = (a, k) => a.reduce((s, q) => s + q[k], 0) / a.length;

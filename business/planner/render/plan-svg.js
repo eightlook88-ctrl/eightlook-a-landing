@@ -37,7 +37,7 @@ export function planMarkup(x, o) {
     out.push('<rect data-apron="1" x="' + (-a) + '" y="' + (-a) + '" width="' + (gw + 2 * a) + '" height="' + (gh + 2 * a) + '" fill="#E8F0E4" stroke="#6F9A69" stroke-width="1.2" stroke-dasharray="7 5" vector-effect="non-scaling-stroke" pointer-events="none"/>');
   }
   out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="#fbfbfb"/>');
-  if (bg) out.push('<image href="' + bg.dataUrl + '" x="0" y="0" width="' + (bg.wm * S) + '" height="' + (bg.wm * bg.ratio * S) + '" opacity="' + bg.op + '" preserveAspectRatio="none"/>');
+  if (bg) out.push('<image href="' + bg.dataUrl + '" x="' + ((bg.bx || 0) * S) + '" y="' + ((bg.by || 0) * S) + '" width="' + (bg.wm * S) + '" height="' + (bg.wm * bg.ratio * S) + '" opacity="' + bg.op + '" preserveAspectRatio="none"/>');
   out.push('<rect x="0" y="0" width="' + gw + '" height="' + gh + '" fill="url(#' + p + 'g5)" fill-opacity="' + (bg ? .45 : 1) + '"/>');
   // room floors
   for (const r of P.plan.rooms) {

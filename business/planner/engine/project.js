@@ -89,12 +89,15 @@ export function parseProject(obj, C) {
       excl: r.excl === true
     })).filter(r => r.w > 0 && r.h > 0),
     openings: (Array.isArray(pl.openings) ? pl.openings : []).slice(0, 400).filter(o => o && (o.o === 'h' || o.o === 'v')).map(o => ({
-      id: takeId(o.id, 'd'), o: o.o, x: num(o.x, 0, W, 0), y: num(o.y, 0, H, 0), len: num(o.len, C.DOOR_MIN_W_M, C.DOOR_MAX_W_M, C.DOOR_W_M)
+      id: takeId(o.id, 'd'), o: o.o, x: num(o.x, 0, W, 0), y: num(o.y, 0, H, 0), len: num(o.len, C.DOOR_MIN_W_M, C.DOOR_MAX_W_M, C.DOOR_W_M),
+      ...(o.ass === true ? { ass: true } : {})            // 2027-01-02: a door assumed between areas (not drawn)
     })),
     bg: null
   };
   // phase 2 (2027-01-02): obstacles that block the view (partial walls, rack rows); written only when present, so
   // older projects, codes and saved-plan snapshots stay byte-identical
+  // 2027-01-02: the geometry came from the customer's uploaded plan (only this value is kept; absent = sample layout)
+  if (pl.src === 'upload') out.plan.src = 'upload';
   const obst = (Array.isArray(pl.obst) ? pl.obst : []).slice(0, 400).filter(o => o && typeof o === 'object').map(o => ({
     id: takeId(o.id, 'o'), x1: num(o.x1, 0, W, 0), y1: num(o.y1, 0, H, 0), x2: num(o.x2, 0, W, 0), y2: num(o.y2, 0, H, 0), k: o.k === 'wall' ? 'wall' : 'rack'
   })).filter(o => Math.hypot(o.x2 - o.x1, o.y2 - o.y1) >= 0.3);

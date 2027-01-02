@@ -169,23 +169,35 @@ export function partitions(lines, rect, R = READ) {
 export function outlineGaps(lines, b, R = READ) {
   const sides = [['n', 'h', b.y0, b.x0, b.x1], ['s', 'h', b.y1, b.x0, b.x1], ['w', 'v', b.x0, b.y0, b.y1], ['e', 'v', b.x1, b.y0, b.y1]];
   const out = [];
-  for (const [side, o, k, a, z] of sides) {
-    const L = z - a, gMin = Math.max(R.gapMinPx, R.gapMinFrac * L), gMax = R.gapMaxFrac * L, end = R.gapEndFrac * L;
-    const near = lines.filter(s => s.o === o && Math.abs(s.k - k) <= R.sideTolPx + 3 && s.b > a && s.a < z).sort((p, q) => p.k - q.k);
-    const groups = [];
-    for (const s of near) { const g = groups.find(q => Math.abs(q.k - s.k) <= 1.5); if (g) g.list.push(s); else groups.push({ k: s.k, list: [s] }); }
-    const found = [];
-    for (const g of groups) {
-      const iv = g.list.map(s => [Math.max(a, s.a), Math.min(z, s.b)]).sort((p, q) => p[0] - q[0]);
-      let cov = 0, cur = a; const gaps = [];
-      for (const [p, q] of iv) { if (p > cur) gaps.push([cur, p]); if (q > cur) { cov += q - Math.max(p, cur); cur = q; } }
-      if (cur < z) gaps.push([cur, z]);
-      if (cov < 0.5 * L) continue;
-      for (const [p, q] of gaps) if (q - p >= gMin && q - p <= gMax && p > a + end && q < z - end) found.push([p, q]);
-    }
-    found.sort((p, q) => p[0] - q[0]);
-    for (const [p, q] of found) { const m = out.find(e => e.side === side && p < e.b && q > e.a); if (m) { m.a = Math.min(m.a, p); m.b = Math.max(m.b, q); } else out.push({ side, o, k, a: p, b: q }); }
+  for (const [side, o, k, a, z] of sides) for (const [p, q] of lineGaps(lines, o, k, a, z, R)) out.push({ side, o, k, a: p, b: q });
+  return out;
+}
+/** Breaks of plausible door length in the drawn line o/k between a and z (pixels), merged; [] when less than half of
+ *  the line is drawn there. Shared by the outline (entrances) and the inside walls (doors, 2027-01-02). */
+export function lineGaps(lines, o, k, a, z, R = READ) {
+  const L = z - a, gMin = Math.max(R.gapMinPx, R.gapMinFrac * L), gMax = R.gapMaxFrac * L, end = R.gapEndFrac * L;
+  const near = lines.filter(s => s.o === o && Math.abs(s.k - k) <= R.sideTolPx + 3 && s.b > a && s.a < z).sort((p, q) => p.k - q.k);
+  const groups = [];
+  for (const s of near) { const g = groups.find(q => Math.abs(q.k - s.k) <= 1.5); if (g) g.list.push(s); else groups.push({ k: s.k, list: [s] }); }
+  const found = [];
+  for (const g of groups) {
+    const iv = g.list.map(s => [Math.max(a, s.a), Math.min(z, s.b)]).sort((p, q) => p[0] - q[0]);
+    let cov = 0, cur = a; const gaps = [];
+    for (const [p, q] of iv) { if (p > cur) gaps.push([cur, p]); if (q > cur) { cov += q - Math.max(p, cur); cur = q; } }
+    if (cur < z) gaps.push([cur, z]);
+    if (cov < 0.5 * L) continue;
+    for (const [p, q] of gaps) if (q - p >= gMin && q - p <= gMax && p > a + end && q < z - end) found.push([p, q]);
   }
+  found.sort((p, q) => p[0] - q[0]);
+  const out = [];
+  for (const [p, q] of found) { const m = out.find(e => p < e[1] && q > e[0]); if (m) { m[0] = Math.min(m[0], p); m[1] = Math.max(m[1], q); } else out.push([p, q]); }
+  return out;
+}
+/** Doors drawn in the inside walls (2027-01-02): breaks in each wall cut. [{cut: index, o, k, a, b}] in pixels. A
+ *  rack row (kind 'rack') is not a wall, so its breaks are aisles, not doors. */
+export function innerDoors(lines, cuts, R = READ) {
+  const out = [];
+  cuts.forEach((c, i) => { if ((c.kind || 'wall') === 'wall') for (const [p, q] of lineGaps(lines, c.o, c.k, c.a, c.b, R)) out.push({ cut: i, o: c.o, k: c.k, a: p, b: q }); });
   return out;
 }
 

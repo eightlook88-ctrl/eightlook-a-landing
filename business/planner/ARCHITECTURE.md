@@ -146,3 +146,11 @@ Privacy: the image and pixels never leave the device. The saved-plan snapshot al
   directions show the suggested direction dashed. Step 2: rack tool, rack-row generator per room, obstacle edit.
   Symbol-size button (auto / small / large) in the zoom bar.
 - Tests (study folder, not in the repo): unit-p2.mjs, accept-p2.cjs (both real plans, desktop + phone).
+
+## Uploaded plan = the geometry (root fix, 2027-01-02)
+- Two separate paths: sample layout (`applyTemplate`, no `plan.src`) and uploaded plan (`plan.src='upload'`).
+- Upload removes the sample rooms/openings/racks/cameras (one undo step), keeps the image, and opens the reading review at once.
+- Until the reading gives a scale (`bg.bx` set by `applyImport`): no step 3, no room drawing, no metres or coverage (`pendingRead()`, body class `plan-pending`). `ensureRooms()` never brings the sample back over an upload.
+- Scale: building width, or any picked line of known length (`st.cal`, review). Inside doors = breaks in the wall cuts (`innerDoors` / `lineGaps` in plan-read.js); assumed doors are marked `ass:true` and listed to confirm.
+- Report: coverage by area (`areaCovHtml`). 3D uses the same walls as coverage (`sceneData`).
+- Not done: room-name reading (no OCR engine), scale-bar reading, racks drawn as low shelves in 3D (3D bundle not rebuilt).

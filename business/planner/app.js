@@ -207,6 +207,8 @@ function applySnap(sn) {
   if (U.selObst && !obstById(U.selObst)) { U.selObst = null; $('obstBox').hidden = true; }
   dirty = true; save();
   syncInputs(); buildFacs(); updateStep1(); syncSector(); updateSheet(); selectRoom(U.selRoom); updateUndo();
+  syncSize(); syncBg(); syncUpload();
+  if (pendingRead() && U.step >= 3) { U.step = 2; refreshStep(); return; }   // undo back to an unread upload
   if (U.step >= 4) refreshStep(true); else scheduleRender();
 }
 function undo() { commit(); if (!HIST.past.length) return; HIST.future.push(lastSnap); applySnap(HIST.past.pop()); announce(t('undone')); }
@@ -469,6 +471,7 @@ svg.addEventListener('pointerdown', e => {
     return;
   }
   if (tool === 'room') {
+    if (pendingRead()) { toast(t('pendRead')); return; }      // 2027-01-02: no metres before the scale is known
     drag = { kind: 'draw', x0: clamp(snapTo(p.x, C.SNAP_M), 0, P.plan.W), y0: clamp(snapTo(p.y, C.SNAP_M), 0, P.plan.H) };
     drag.x1 = drag.x0; drag.y1 = drag.y0;
     return;
@@ -1028,10 +1031,11 @@ function applyTemplate() {
   const tp = makeTemplate(P.site.fac, P.site.area, C, nextId);
   P.plan.W = tp.W; P.plan.H = tp.H; P.plan.rooms = tp.rooms; P.plan.openings = tp.openings; P.nvr = tp.nvr;
   if (P.plan.bg) P.plan.bg.show = false;                  // a sample layout does not match an uploaded image
+  delete P.plan.src;                                       // 2027-01-02: the sample layout is now the geometry
   P.cams = []; U.sel = null; U.selRoom = null; P.state.userEdited = false; P.state.autoDone = false;
-  U.view = null; changed(); syncSize(); syncBg();
+  U.view = null; changed(); syncSize(); syncBg(); syncUpload();
 }
-function ensureRooms() { if (!P.plan.rooms.length) applyTemplate(); }
+function ensureRooms() { if (!P.plan.rooms.length && !uploadMode()) applyTemplate(); }
 $('btnTpl').addEventListener('click', () => { applyTemplate(); toast(t('tplReplaced')); scheduleRender(); });
 $('btnDelRoom').addEventListener('click', () => {
   P.plan.rooms = P.plan.rooms.filter(r => r.id !== U.selRoom); P.state.userEdited = true; changed(); selectRoom(null);
@@ -1094,10 +1098,17 @@ $('inFile').addEventListener('change', function () {
       let url = cv.toDataURL('image/webp', 0.8);
       if (!/^data:image\/webp/.test(url)) url = cv.toDataURL('image/jpeg', 0.82);
       const ratio = img.naturalHeight / img.naturalWidth;
+      // 2027-01-02 (root fix): an uploaded plan IS the geometry. The sample layout and its cameras leave (one undo step
+      // away); nothing is measured or placed until the customer reads the plan and gives its scale (pendingRead()).
+      commit();
+      P.plan.src = 'upload';
+      P.plan.rooms = []; P.plan.openings = []; delete P.plan.obst; P.cams = [];
+      P.state.autoDone = false; P.state.userEdited = true; U.sel = null; U.selRoom = null;
       P.plan.bg = { dataUrl: url, ratio, wm: P.plan.W, op: 0.6, show: true };
       P.plan.H = Math.max(P.plan.H, snapTo(P.plan.W * ratio, C.SNAP_M)); reclampOut();
-      msg.textContent = t('imgLoaded'); msg.classList.add('ok');
-      changed(); saveNow(); syncSize(); syncBg(); fitView(); scheduleRender();
+      msg.textContent = t(U.impPix ? 'imgLoadedRead' : 'imgLoaded'); msg.classList.add('ok');
+      changed(); saveNow(); syncSize(); syncBg(); fitView(); scheduleRender(); syncUpload();
+      if (U.impPix) openRead();                              // the review opens at once: reading is the normal path
     };
     img.src = rd.result;
   };
@@ -1111,20 +1122,35 @@ $('inBgW').addEventListener('change', function () {
 });
 $('inBgO').addEventListener('input', function () { if (P.plan.bg) { P.plan.bg.op = this.value / 100; save(); scheduleRender(); } });
 $('chkBg').addEventListener('change', function () { if (P.plan.bg) { P.plan.bg.show = this.checked; save(); scheduleRender(); } });
-$('btnBgDel').addEventListener('click', () => { P.plan.bg = null; U.impPix = null; $('readBox').hidden = true; $('inFile').value = ''; $('upMsg').textContent = ''; changed(); syncBg(); scheduleRender(); });
+$('btnBgDel').addEventListener('click', () => { P.plan.bg = null; delete P.plan.src; U.impPix = null; $('readBox').hidden = true; $('inFile').value = ''; $('upMsg').textContent = ''; changed(); syncBg(); syncUpload(); scheduleRender(); });
 
 /* ------------------------------------------------------------------ read an uploaded plan (2027-01-01, phase 1)
  * The reading runs on this device (engine/plan-read.js, loaded only when asked). The review screen (import-ui.js)
  * lists everything it is unsure about; nothing reaches the project until the customer confirms the scale and every
  * question. Then one step: the building, rooms and cameras replace the design (undo restores it). */
-$('btnRead').addEventListener('click', async () => {
-  if (!U.impPix || !P.plan.bg) return;
+$('btnRead').addEventListener('click', () => openRead());
+async function openRead() {
+  if (!U.impPix || !P.plan.bg || document.body.classList.contains('imp-open')) return;
   const [ui, rd] = await Promise.all([import('./import-ui.js'), import('./engine/plan-read.js')]);
   ui.openImport({ pix: U.impPix, bgUrl: P.plan.bg.dataUrl, read: rd, C, t, lang: U.lang, dir: I18N[U.lang].dir, fac: P.site.fac, roomKeys: ROOM_TYPE_KEYS, current: { cams: P.cams.length, rooms: P.plan.rooms.length }, apply: applyImport });
-});
+}
+/* 2027-01-02: which geometry the planner works on. 'upload' = the customer's plan image (rooms, walls, openings,
+ * racks and cameras come from reading it); otherwise the sample layout of the facility. An upload is usable only
+ * once read and scaled (bg.bx is set by applyImport): before that no metres, coverage or cameras are shown. */
+function uploadMode() { return P.plan.src === 'upload' && !!P.plan.bg; }
+function pendingRead() { return uploadMode() && !Number.isFinite(P.plan.bg.bx); }
+function syncUpload() {
+  const pend = pendingRead();
+  document.body.classList.toggle('plan-pending', pend);
+  const n = $('pendNote');
+  if (n) { n.hidden = !pend; n.textContent = t(U.impPix ? 'pendRead' : 'pendReupload'); }
+  $('readBox').hidden = !(U.impPix && P.plan.bg);
+  const w = $('inBgW'); if (w) w.closest('label').hidden = uploadMode();   // the scale comes from the reading only
+}
 function applyImport(res) {
   const L = C.LIMITS.planSide, ty = C.CAMERA_TYPES, O = C.OUTDOOR;
   commit();                                                  // the design so far stays one undo step away
+  P.plan.src = 'upload';
   P.plan.W = clamp(+res.W.toFixed(2), L[0], L[1]); P.plan.H = clamp(+res.H.toFixed(2), L[0], L[1]);
   // phase 2: area types confirmed in the review (res.keys, same order as res.rooms; 'excl' = private area)
   const keys = res.keys || [], cnt = {};
@@ -1143,7 +1169,13 @@ function applyImport(res) {
     const along = clamp(e.o === 'h' ? o.x : o.y, e.lo + len / 2, e.hi - len / 2);
     P.plan.openings.push({ id: nextId('d'), o: e.o, x: e.o === 'h' ? +along.toFixed(2) : e.x, y: e.o === 'v' ? +along.toFixed(2) : e.y, len });
   }
-  if (res.doors) P.plan.openings.push(...autoDoors(P.plan.rooms, C, nextId));
+  // assumed doors (the customer's choice) only between areas that show no drawn door; marked, and listed to confirm
+  if (res.doors) {
+    const pair = o => { const d = 0.3, a = o.o === 'h' ? [[o.x, o.y - d], [o.x, o.y + d]] : [[o.x - d, o.y], [o.x + d, o.y]];
+      return a.map(q => { const r = roomAt(P.plan.rooms, q[0], q[1]); return r ? r.id : '-'; }).sort().join('|'); };
+    const drawn = new Set(P.plan.openings.map(pair));
+    for (const d of autoDoors(P.plan.rooms, C, nextId)) if (!drawn.has(pair(d))) P.plan.openings.push(Object.assign(d, { ass: true }));
+  }
   // rack rows and partial walls
   const ob = (res.obst || []).map(o => ({ id: nextId('o'), x1: +o.x1.toFixed(2), y1: +o.y1.toFixed(2), x2: +o.x2.toFixed(2), y2: +o.y2.toFixed(2), k: o.k === 'wall' ? 'wall' : 'rack' }))
     .filter(o => Math.hypot(o.x2 - o.x1, o.y2 - o.y1) >= 0.3);
@@ -1166,7 +1198,7 @@ function applyImport(res) {
   P.site.area = Math.round(clamp(P.plan.W * P.plan.H, C.LIMITS.area[0], C.LIMITS.area[1]));
   P.state.autoDone = true; P.state.userEdited = true;          // step 3 keeps these cameras (no automatic placement)
   U.sel = null; U.selRoom = null; U.selObst = null; U.view = null; U.rot = undefined;
-  changed(); syncSize(); syncBg(); syncInputs(); updateStep1();
+  changed(); syncSize(); syncBg(); syncInputs(); updateStep1(); syncUpload();
   toast(t('impDone', { n: P.cams.length }));
   go(3);
 }
@@ -1214,7 +1246,7 @@ function syncInputs() {
   document.querySelectorAll('input[name=act]').forEach(r => { r.checked = r.value === P.site.activity; });
   document.querySelectorAll('input[name=codec]').forEach(r => { r.checked = r.value === P.site.codec; });
   $('chkBlind').checked = U.blind; syncIconBtn();
-  syncSize(); syncBg();
+  syncSize(); syncBg(); syncUpload();
 }
 function updateStep1() {
   let i = 0;
@@ -1358,6 +1390,13 @@ function schedHtml(A) {
   return '<thead><tr><th>' + esc(t('sNo')) + '</th><th>' + esc(t('sType')) + '</th><th>' + esc(t('sWhere')) + '</th><th>' + esc(t('sFrom')) + '</th><th>' + esc(t('sDir')) + '</th><th>' + esc(t('sFov')) + '</th><th>' + esc(t('sRange')) + '</th><th>' + esc(t('sRes')) + '</th><th>' + esc(t('sLens')) + '</th><th>' + esc(t('sRun')) + '</th></tr></thead><tbody>' +
     A.cams.map(c => '<tr data-from="' + c.from + '"' + (c.long ? ' class="long"' : '') + '><td class="n">' + c.n + '</td><td>' + esc(t('cam_' + c.type)) + '</td><td>' + esc(c.out ? t('outsideTag') : c.room ? roomLabel(c.room) : '—') + '</td><td>' + esc(t(c.from === 'plan' ? 'fromPlan' : 'fromNew')) + '</td><td class="arr">' + c.arrow + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + (c.lens === null ? '—' : fmt(c.lens, 1) + ' ' + esc(t('u_mm'))) + '</td><td>' + c.runM + ' ' + esc(t('u_m')) + (c.long ? ' · ' + esc(t('longRun')) : '') + '</td></tr>').join('') + '</tbody>';
 }
+// 2027-01-02: actual coverage of each area (same grid as the headline figure; private areas are not counted)
+function areaCovHtml(rc) {
+  const R = P.plan.rooms.filter(r => !isExcluded(r, C) && rc.rooms && rc.rooms[r.id]);
+  if (!R.length || !P.cams.length) return '';
+  return '<h4>' + esc(t('areaCovT')) + '</h4><table class="tbl areacov"><tbody>' + R.map(r => { const q = rc.rooms[r.id], pc = q[0] ? Math.round(q[1] / q[0] * 100) : 0;
+    return '<tr data-room="' + r.id + '"' + (pc < 80 ? ' class="low"' : '') + '><td>' + esc(roomLabel(r)) + '</td><td class="n">' + fmt(r.w * r.h) + ' ' + esc(t('u_m2')) + '</td><td class="n">' + pc + '%</td></tr>'; }).join('') + '</tbody></table>';
+}
 function zonesHtml(rc) {
   const Z = zonesOf(rc).zones; if (!Z.length || !P.cams.length) return '';
   return '<h4>' + esc(t('zonesResT')) + '</h4><ol class="zres">' + Z.slice(0, 8).map(z => '<li>' + esc(t('zoneItem', { a: fmt(z.area), r: z.room ? roomLabel(z.room) : t('zoneOut') })) + '</li>').join('') + '</ol>';
@@ -1368,6 +1407,7 @@ function confirmItems(A, rc) {
   if (A.byFrom.plan) L.push(t('cf_plan'));
   if (P.plan.obst && P.plan.obst.length) L.push(t('cf_obst', { n: P.plan.obst.length }));
   if (P.plan.openings.length) L.push(t('cf_doors', { n: P.plan.openings.length }));
+  const nAss = P.plan.openings.filter(o => o.ass).length; if (nAss) L.push(t('cf_doorsAssumed', { n: nAss }));
   if (A.longN) L.push(t('cf_long', { n: A.longN, m: 90 }));
   const nz = zonesOf(rc).zones.length; if (nz && P.cams.length) L.push(t('cf_zones', { n: nz }));
   return L;
@@ -1378,7 +1418,7 @@ function paintReport(b, rc) {
   $('accNotes').textContent = t('accNote');
   $('schedSum').textContent = t('schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun });
   $('schedTable').innerHTML = schedHtml(A);
-  $('zonesRes').innerHTML = zonesHtml(rc);
+  $('zonesRes').innerHTML = areaCovHtml(rc) + zonesHtml(rc);
   const cf = confirmItems(A, rc);
   $('confirmRes').innerHTML = cf.length ? '<h4>' + esc(t('confirmT')) + '</h4><ul class="cfl">' + cf.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
 }
@@ -1460,7 +1500,7 @@ function renderReport() {
     '<h2>' + esc(t('rEq')) + '</h2><table class="tbl">' + eqTableHtml(b) + '</table>' +
     '<h2>' + esc(t('accTitle')) + '</h2><table class="tbl">' + accRowsHtml(A) + '</table><p class="help small">' + esc(t('accNote')) + '</p>' +
     '<h2>' + esc(t('schedTitle')) + '</h2><p class="help small">' + esc(t('schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun })) + '</p><table class="tbl sched">' + schedHtml(A) + '</table>' +
-    zonesHtml(rc) + (cfl.length ? '<h2>' + esc(t('confirmT')) + '</h2><ul class="cfl">' + cfl.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+    areaCovHtml(rc) + zonesHtml(rc) + (cfl.length ? '<h2>' + esc(t('confirmT')) + '</h2><ul class="cfl">' + cfl.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
     '<h2>' + esc(t('rStorage')) + '</h2><p class="formula">' + esc(t('formulaText')) + '</p><table class="tbl calc">' + calcTableHtml(b) + '</table>' +
     '<h2>' + esc(t('rNext')) + '</h2><p>' + esc(t('rNextText')) + '</p>' +
     '<p class="r-disc">' + esc(t('disclaimer')) + ' ' + esc(t('noPrices')) + '</p>' +
@@ -1623,6 +1663,11 @@ function buildStepper() {
 $('stepper').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(+b.getAttribute('data-go')); });
 function go(n) {
   n = clamp(n, 1, STEPS);
+  if (n >= 3 && pendingRead()) {                            // 2027-01-02: nothing to place or measure yet
+    toast(t(U.impPix ? 'pendRead' : 'pendReupload'));
+    n = 2; if (U.step !== 2) { U.step = 2; setTab('up'); }
+    if (U.impPix) openRead();
+  }
   if (n >= 2) ensureRooms();
   if (n >= 3 && !P.cams.length && !P.state.autoDone) runAuto(true);    // smart default: cameras placed for you
   if (n === 3 && U.step !== 3) sweepCones();
@@ -1726,3 +1771,6 @@ window.__planner = {
 if (PLANS) window.__planner.plans = () => PLANS.debug();
 if (EDIT) window.__planner.edit = () => EDIT.debug();
 window.__planner.outdoor = () => ocov();
+// 2027-01-02: what the 3D view is built from, and the upload state (read-only, no image data)
+window.__planner.scene = () => { const d = sceneData(); return { W: d.W, H: d.H, rooms: d.rooms.length, walls: d.walls.length, openings: d.openings.length, cams: d.cams.length }; };
+window.__planner.upload = () => ({ mode: uploadMode(), pending: pendingRead() });

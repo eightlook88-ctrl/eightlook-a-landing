@@ -459,3 +459,7 @@ body.tool-rack #plan{cursor:crosshair}
 .imp-rooms .lbl{margin:0}
 .imp-rooms select{min-height:40px}
 @media(max-width:900px){.tbl.sched{font-size:13px}.tbl.sched th,.tbl.sched td{padding:6px 4px}}
+/* 2027-01-02: uploaded plan not read yet; coverage by area */
+.pend-note{border:1.5px solid #E08600;background:#FFF6E8;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px;line-height:1.5;color:#5a3600;font-weight:600}
+body.plan-pending .covbar,body.plan-pending #roomStat{visibility:hidden}
+.tbl.areacov tr.low td:last-child{color:var(--bad);font-weight:800}

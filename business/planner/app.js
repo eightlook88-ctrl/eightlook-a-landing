@@ -1482,7 +1482,8 @@ function netSumList(b) {
   return sum;
 }
 /* the warnings a reader may see: customers only the cabinet / calibration / draft notes and real conflicts */
-function netWarnFor(N) { return N.warn.filter(w => NET_STAFF || w.lvl === 'e' || NET_CUST_WARN.has(w.key)); }
+// the printed report usually goes to the customer: it always carries the customer's notes, even when printed by the team
+function netWarnFor(N, print) { return N.warn.filter(w => (NET_STAFF && !print) || w.lvl === 'e' || NET_CUST_WARN.has(w.key)); }
 function netWarnText(N, w) { return t('netLvl_' + w.lvl) + ' ' + t(w.key, w.p.id ? { ...w.p, id: netName(N.nodes.find(n => n.id === w.p.id), N) } : w.p); }
 function paintNet(b) {
   const el = $('netCard'); if (!el) return;
@@ -1504,8 +1505,10 @@ function paintNet(b) {
         (n.kind === 'main' ? '—' : esc(t(n.uplink.media === 'fo' ? 'netFo' : 'netCu')) + ' · ' + m(n.uplink.m)) + '</td></tr>').join('') + '</tbody></table></div>');
     h.push('<p class="help small" id="netCab">' + esc(t('netCab', { u: N.cab.u, t: N.cab.tierU, va: N.cab.upsVA, w: N.cab.loadW })) + ' ' + esc(N.cab.items.map(it => (it.qty > 1 ? it.qty + ' × ' : '') + t('cb_' + it.k)).join(t('listSep'))) + '</p>');
     if (N.cable) h.push('<p class="help small" id="netCable">' + esc(t('netCableDet', { cam: fmt(N.cable.camM), up: fmt(N.cable.cuUpM), fo: fmt(N.cable.foUpM), l: fmt(N.cable.longest) })) + '</p>');
-    const rd = R.raid5 ? t('netRaid5', { u: fmt(R.raid5.usableTb), d: R.raid5.days }) + (R.raid6 ? ' ' + t('netRaid6', { u: fmt(R.raid6.usableTb), d: R.raid6.days }) : '') : t('netRaidNo');
-    h.push('<p class="help small" id="netRec">' + esc(t('netRecDet', { raw: fmt(R.rawTb), need: fmt(R.needTb, 1), d: R.daysRaw, mbps: fmt(R.mbps) }) + ' ' + rd) + '</p>');
+    const rd = R.raid5 ? t('netRaid5', { u: fmt(R.raid5.usableTb), d: R.raid5.days, m: fmt(R.raid5.marginPct, 1) }) + (R.raid6 ? ' ' + t('netRaid6', { u: fmt(R.raid6.usableTb), d: R.raid6.days, m: fmt(R.raid6.marginPct, 1) }) : '') : t('netRaidNo');
+    h.push('<p class="help small" id="netRec">' + esc(t('netRecDet', { days: P.site.days, bare: fmt(R.bareTb, 1), t: fmt(R.targetPct, 1), raw: fmt(R.rawTb), need: fmt(R.needTb, 1), d: R.daysRaw, m: fmt(R.rawMarginPct, 1), mbps: fmt(R.mbps) }) + ' ' + rd) + '</p>');
+    const U = N.cab.ups;
+    h.push('<p class="help small" id="netUps">' + esc(t('netUpsDet', { w: U.loadW, nvr: U.nvrW, sw: U.swW, poe: U.poeW, pin: U.poeInW, eff: Math.round(U.eff * 100), mon: U.monitorW, pf: U.pf, max: Math.round(U.maxLoad * 100), va: U.needVA, q: U.qty, sel: U.va, pct: U.loadPct })) + '</p>');
     h.push('<p class="help small">' + esc(t('netOneList')) + '</p>');
     h.push('<p class="help small">' + esc(t('netAssume')) + '</p></details>');
   }
@@ -1601,7 +1604,7 @@ function renderReport() {
     '<h2>' + esc(t('rEq')) + '</h2><table class="tbl">' + eqTableHtml(b) + '</table>' +
     '<h2>' + esc(t('accTitle')) + '</h2><table class="tbl">' + accRowsHtml(A) + '</table><p class="help small">' + esc(t('accNote')) + '</p>' +
     (b.net && P.cams.length ? '<h2>' + esc(t('netTitle')) + '</h2><ul class="net-sum">' + netSumList(b).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
-      '<ul class="net-warn">' + netWarnFor(b.net).map(w => '<li data-lvl="' + w.lvl + '">' + esc(netWarnText(b.net, w)) + '</li>').join('') + '</ul>' : '') +
+      '<ul class="net-warn">' + netWarnFor(b.net, true).map(w => '<li data-lvl="' + w.lvl + '">' + esc(netWarnText(b.net, w)) + '</li>').join('') + '</ul>' : '') +
     '<h2>' + esc(t('schedTitle')) + '</h2><p class="help small">' + esc(t(A.maxRun === null ? 'schedSumNoCal' : 'schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun })) + '</p><table class="tbl sched">' + schedHtml(A) + '</table>' +
     areaCovHtml(rc) + zonesHtml(rc) + (cfl.length ? '<h2>' + esc(t('confirmT')) + '</h2><ul class="cfl">' + cfl.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
     '<h2>' + esc(t('rStorage')) + '</h2><p class="formula">' + esc(t('formulaText')) + '</p><table class="tbl calc">' + calcTableHtml(b) + '</table>' +

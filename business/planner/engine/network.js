@@ -42,6 +42,8 @@ export const NET = Object.freeze({
   extBudgetW: 20,          // …when their draw fits the extender's output (generic)
   extLossW: 3,             // the extender's own draw, taken from the feeding port
   swW: 30,                 // switch own draw (excluding PoE), as report.js ACC.switchW
+  poeEff: 0.9,             // PoE power supply efficiency: the mains draw of the PoE output = PoE W / this (final check 2027-01-02)
+  upsMaxLoad: 0.8,         // a UPS is sized to run at most at this share of its watt rating (safety margin)
   nvrU: Object.freeze({ 4: 1, 8: 1, 16: 1, 32: 2, 64: 2 }),
   ppPorts: 24, edgeBoxU: 6,
   portW: 30               // the most one PoE+ port gives (802.3at class 4, generic)
@@ -207,8 +209,12 @@ export function buildNetwork(p, C, b, o) {
   const used = b.total, chTot = nv.qty * nv.ch, st = b.storage, per = hd.qty / nv.qty;
   const daysOf = tb => st.tb > 0 ? Math.floor((p.site ? p.site.days : 0) * tb / st.tb) : 0;
   const rawTb = hd.qty * hd.sizeTb;
-  const raid = (lose, min) => per >= min ? { usableTb: (per - lose) * hd.sizeTb * nv.qty, days: daysOf((per - lose) * hd.sizeTb * nv.qty), ok: (per - lose) * hd.sizeTb * nv.qty >= st.tbH } : null;
-  const rec = { qty: nv.qty, ch: nv.ch, used, free: chTot - used, hddQty: hd.qty, hddTb: hd.sizeTb, tb: st.tbH, needTb: st.tbH, rawTb, days: p.site ? p.site.days : undefined,
+  // margin = how much more than the bare need (the recording days at the chosen bitrate) the capacity holds; the target
+  // is the storage headroom (bom.js: tbH = tb x 1.10). Drive TB are decimal, like the need; file-system overhead not counted.
+  const mg = tb => st.tb > 0 ? Math.round((tb / st.tb - 1) * 1000) / 10 : 0;
+  const raid = (lose, min) => { if (per < min) return null; const u = (per - lose) * hd.sizeTb * nv.qty; return { usableTb: u, days: daysOf(u), marginPct: mg(u), ok: u >= st.tbH }; };
+  const rec = { qty: nv.qty, ch: nv.ch, used, free: chTot - used, hddQty: hd.qty, hddTb: hd.sizeTb, tb: st.tbH, needTb: st.tbH, bareTb: Math.round(st.tb * 100) / 100,
+    targetPct: Math.round((st.tbH / st.tb - 1) * 1000) / 10, rawMarginPct: mg(rawTb), rawTb, days: p.site ? p.site.days : undefined,
     daysRaw: daysOf(rawTb), raid5: raid(1, 3), raid6: raid(2, 4), mbps: Math.round(st.mbps), overflow: !!hd.overflow };
   if (used > chTot) warn('e', 'nw_channels', { used, ch: chTot });
   if (rec.overflow) warn('e', 'nw_hdd', {});
@@ -223,9 +229,19 @@ export function buildNetwork(p, C, b, o) {
   items.push({ k: 'ups', qty: 1, u: 2 }, { k: 'pdu', qty: 1, u: 1 }, { k: 'shelf', qty: 1, u: 1 });
   const usedU = items.reduce((s, it) => s + it.qty * it.u, 0);
   const tierU = ACC.rackTiersU.find(u => u >= usedU + ACC.rackSpareU) || ACC.rackTiersU[ACC.rackTiersU.length - 1];
-  const loadW = nv.qty * ACC.nvrW + swQty * NET.swW + mainN.needW + ACC.monitorW;
-  const upsVA = ACC.upsTiersVA.find(v => v >= loadW / ACC.upsPf) || ACC.upsTiersVA[ACC.upsTiersVA.length - 1];
-  const cab = { items, u: usedU, tierU, upsVA, loadW: Math.round(loadW), pp: ppQty };
+  // backup power of the main cabinet (final check 2027-01-02): recorder + main switch own draw + its PoE output taken
+  // from the mains through the PoE supply (efficiency) + monitor; VA = W / power factor; the UPS runs at most at
+  // upsMaxLoad of its rating. Edge switches / extenders are fed at their place (see nw_power), not by this UPS.
+  const poeIn = mainN.needW / NET.poeEff;
+  const loadW = nv.qty * ACC.nvrW + swQty * NET.swW + poeIn + ACC.monitorW;
+  const needVA = loadW / ACC.upsPf / NET.upsMaxLoad, topVA = ACC.upsTiersVA[ACC.upsTiersVA.length - 1];
+  const upsQty = needVA > topVA ? Math.ceil(needVA / topVA) : 1;
+  const upsVA = ACC.upsTiersVA.find(v => v >= needVA / upsQty) || topVA;
+  const ups = { nvrW: nv.qty * ACC.nvrW, swW: swQty * NET.swW, poeW: Math.round(mainN.needW), poeInW: Math.round(poeIn), monitorW: ACC.monitorW,
+    loadW: Math.round(loadW), pf: ACC.upsPf, eff: NET.poeEff, maxLoad: NET.upsMaxLoad, needVA: Math.round(needVA), va: upsVA, qty: upsQty,
+    loadPct: Math.round(loadW / (upsVA * upsQty * ACC.upsPf) * 100) };
+  const cab = { items, u: usedU, tierU, upsVA, upsQty, loadW: Math.round(loadW), ups, pp: ppQty };
+
   // 7. totals for the equipment list, the accessories and the report: the drawn floor x floors (indoor parts only; an
   //    outdoor camera is counted once, as bom.js / storage.js do). Upper floors get a floor switch at the cabinet's place
   //    for the main switch's indoor cameras; the riser between floors is left to the technician (no length).
@@ -255,6 +271,7 @@ export function buildNetwork(p, C, b, o) {
   const cable = cal ? { camM: Math.round(camRaw), cuUpM: Math.round(cuUpRaw), foUpM: Math.round(foUpRaw), longest: Math.max(0, ...links.filter(l => l.kind === 'cam').map(l => l.m)) } : null;
   if (!cal) warn('w', 'nw_nocal', {});
   if (!rack.ok) warn('w', 'nw_rack', {});
+  // edge devices are fed where they stand, not by the cabinet UPS (extenders are fed over PoE from the main switch)
   if (edgeN.some(n => n.kind === 'sw')) warn('i', 'nw_power', { n: totals.edgeBoxes - F });
   warn('i', 'nw_draft', {});
   for (const n of nodes) delete n._up;
@@ -284,7 +301,7 @@ export function applyNetwork(b, N, C) {
     } else if (r.item === 'cable') {
       rows.push({ item: 'cable', qty: N.cal ? boxes : null, meters: N.cal ? cableM : null, boxM: C.CABLE_BOX_M });
       if (T.foLinks) rows.push({ item: 'fiber', qty: T.foLinks, meters: N.cal ? Math.ceil(T.foUpRaw / C.CABLE_ROUND_M) * C.CABLE_ROUND_M : null });
-    } else if (r.item === 'rack') rows.push({ item: 'rack', qty: 1, units: N.cab.tierU, va: N.cab.upsVA });
+    } else if (r.item === 'rack') rows.push({ item: 'rack', qty: 1, units: N.cab.tierU, va: (N.cab.upsQty > 1 ? N.cab.upsQty + ' × ' : '') + N.cab.upsVA, loadW: N.cab.loadW });
     else rows.push(r);
   }
   const swN = T.main.qty + (T.floorSw ? T.floorSw.qty : 0) + T.edge.reduce((s, e) => s + e.qty, 0);

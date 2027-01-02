@@ -93,6 +93,12 @@ export function parseProject(obj, C) {
     })),
     bg: null
   };
+  // phase 2 (2027-01-02): obstacles that block the view (partial walls, rack rows); written only when present, so
+  // older projects, codes and saved-plan snapshots stay byte-identical
+  const obst = (Array.isArray(pl.obst) ? pl.obst : []).slice(0, 400).filter(o => o && typeof o === 'object').map(o => ({
+    id: takeId(o.id, 'o'), x1: num(o.x1, 0, W, 0), y1: num(o.y1, 0, H, 0), x2: num(o.x2, 0, W, 0), y2: num(o.y2, 0, H, 0), k: o.k === 'wall' ? 'wall' : 'rack'
+  })).filter(o => Math.hypot(o.x2 - o.x1, o.y2 - o.y1) >= 0.3);
+  if (obst.length) out.plan.obst = obst;
   const bg = pl.bg;
   if (bg && typeof bg.dataUrl === 'string' && bg.dataUrl.length <= BG_MAX_CHARS && BG_RE.test(bg.dataUrl)) {
     out.plan.bg = { dataUrl: bg.dataUrl, ratio: num(bg.ratio, 0.05, 20, 1), wm: num(bg.wm, L.bgWidth[0], L.bgWidth[1], W), op: num(bg.op, 0.1, 1, 0.6), show: bg.show !== false };
@@ -110,6 +116,7 @@ export function parseProject(obj, C) {
       res: C.RES_OPTIONS.includes(Number(c.res)) ? Number(c.res) : ty.res
     };
     if (o) cam.out = true;
+    if (c.from === 'plan') cam.from = 'plan';      // phase 2: drawn on the customer's plan (vs suggested by the planner)
     return cam;
   });
   out.nvr = { x: num(p.nvr && p.nvr.x, 0, W, 1), y: num(p.nvr && p.nvr.y, 0, H, 1) };
@@ -117,7 +124,7 @@ export function parseProject(obj, C) {
   out.state = { userEdited: !!stt.userEdited, autoDone: !!stt.autoDone, nextId: Math.max(Math.round(num(stt.nextId, 1, 1e7, 1)), maxId + 1) };
   // replace any rejected/duplicate ids with fresh ones
   const fix = (arr, prefix) => arr.forEach(x => { if (x.id.endsWith('?')) x.id = prefix + (out.state.nextId++); });
-  fix(out.plan.rooms, 'r'); fix(out.plan.openings, 'd'); fix(out.cams, 'c');
+  fix(out.plan.rooms, 'r'); fix(out.plan.openings, 'd'); fix(out.cams, 'c'); if (out.plan.obst) fix(out.plan.obst, 'o');
   out.constantsVersion = typeof p.constantsVersion === 'string' ? p.constantsVersion.slice(0, 40) : C.CONSTANTS_VERSION;
   return out;
 }
@@ -142,8 +149,9 @@ export function unwrapState(text, C) {
     ui: {
       step: Math.round(num(ui.step, 1, 6, 1)),
       tab: ['tpl', 'draw', 'up'].includes(ui.tab) ? ui.tab : 'tpl',
-      tool: ['select', 'room', 'door'].includes(ui.tool) ? ui.tool : 'select',
-      blind: ui.blind !== false
+      tool: ['select', 'room', 'door', 'rack'].includes(ui.tool) ? ui.tool : 'select',
+      blind: ui.blind !== false,
+      icon: [0, 1, 2].includes(ui.icon) ? ui.icon : 0
     }
   };
 }

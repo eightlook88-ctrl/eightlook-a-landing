@@ -9,7 +9,8 @@
  * - computeOutdoorCoverage: the share of apron samples at least one outdoor camera sees (null without outdoor cameras).
  * - autoplaceOutdoor: one camera at every facility entrance looking straight out, then facade cameras by facility
  *   type (C.OUTDOOR.FACADES, see constants.js). The indoor placement (autoplace.js) is not touched. */
-import { walls as wallsOf, roomAt, sees, clamp, normDeg, angDiff } from './geometry.js';
+import { roomAt, sees, clamp, normDeg, angDiff } from './geometry.js';
+import { planWalls } from './obstacles.js';
 
 const EPS = 1e-6;
 export const isOut = c => !!(c && c.out === true);
@@ -133,7 +134,7 @@ export function computeOutdoorCoverage(plan, cams, C) {
   const oc = (cams || []).filter(isOut);
   if (!oc.length) return null;
   const O = C.OUTDOOR, a = O.apronM, W = plan.W, H = plan.H;
-  const Wl = wallsOf(plan.rooms || [], plan.openings || []);
+  const Wl = planWalls(plan);
   let step = O.gridM;
   const tw = W + 2 * a, th = H + 2 * a;
   while ((tw / step) * (th / step) > O.maxCells) step *= 2;

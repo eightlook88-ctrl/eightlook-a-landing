@@ -22,7 +22,8 @@
  * 5. Weak coverage (coverageAdvice): when coverage is under WEAK.minCoverage or an entrance is unseen, the same
  *    greedy, started from the customer's cameras, gives the extra cameras that fix it, and the swap pass gives
  *    "improve positions" for the existing ones. */
-import { normDeg, clamp, walls as wallsOf, roomAt, segT, angDiff, isExcluded, planArea } from './geometry.js';
+import { normDeg, clamp, roomAt, segT, angDiff, isExcluded, planArea } from './geometry.js';
+import { planWalls, segCrossesRoom } from './obstacles.js';
 import { doorTargets, computeCoverage } from './coverage.js';
 
 /** Role of a room for automatic placement: 'key' | 'equip' | 'opt' | 'private'. */
@@ -138,6 +139,35 @@ function roomCandidates(r, fac, C, doors) {
   return out;
 }
 
+/** Phase 2 (2027-01-02): aisle cameras for a room with rack rows (plan.obst, k 'rack') running along one axis.
+ *  Aisles = the gaps between consecutive rows (and between the walls and the outer rows) at least AISLE_MIN_M wide;
+ *  each gets a camera at both ends looking straight down it (bullet on long aisles, dome otherwise). A camera in a
+ *  corner aimed at the room centre cannot see between racks, so without these the optimiser leaves aisles blind. */
+const AISLE_MIN_M = 1.2, AISLE_FOV = 50;
+function aisleCandidates(r, obst, C) {
+  const A = C.AUTO, out = [], eps = 0.05;
+  const inside = o => segCrossesRoom([o.x1, o.y1, o.x2, o.y2], r);
+  const racks = (obst || []).filter(o => o.k === 'rack' && inside(o));
+  if (!racks.length) return out;
+  for (const vert of [true, false]) {
+    const rows = racks.filter(o => vert ? Math.abs(o.x1 - o.x2) < eps : Math.abs(o.y1 - o.y2) < eps);
+    if (!rows.length) continue;
+    const lo = vert ? r.x : r.y, hi = vert ? r.x + r.w : r.y + r.h;
+    const pos = [lo, ...rows.map(o => vert ? o.x1 : o.y1).filter(k => k > lo + eps && k < hi - eps), hi].sort((a, b) => a - b);
+    const a0 = vert ? r.y : r.x, a1 = vert ? r.y + r.h : r.x + r.w, len = a1 - a0;
+    for (let i = 0; i + 1 < pos.length; i++) {
+      const gap = pos[i + 1] - pos[i];
+      if (gap < AISLE_MIN_M) continue;
+      const mid = (pos[i] + pos[i + 1]) / 2, type = len > A.bulletCorridorM ? 'bullet' : 'dome', ty = C.CAMERA_TYPES[type];
+      const range = clamp(Math.round(len * 2) / 2, C.RANGE_MIN_M, type === 'bullet' ? A.bulletMaxRangeM : A.domeMaxRangeM);
+      for (const [p, d] of [[a0 + A.insetM, vert ? 90 : 0], [a1 - A.insetM, vert ? 270 : 180]]) {
+        out.push({ type, x: vert ? mid : p, y: vert ? p : mid, dir: d, fov: clamp(AISLE_FOV, ty.minFov, ty.maxFov), range, res: C.CAMERA_TYPES.dome.res, room: r, aisle: true });
+      }
+    }
+  }
+  return out;
+}
+
 /** Indices of the samples a camera sees (same rules as geometry.sees). Walls are pre-filtered by range; a sample
  *  in the camera's own room skips the wall test when no other room overlaps that room (`clear`): a straight line
  *  between two points of one rectangle cannot cross a wall. */
@@ -176,15 +206,17 @@ function viewOf(c, S, W, clear) {
 /** Build the optimisation model of a plan (exported for tests and the planner's cache).
  *  relaxed = true for the weak-coverage advice (see canHost). */
 export function buildModel(plan, fac, C, relaxed) {
-  const W = wallsOf(plan.rooms, plan.openings);
+  const W = planWalls(plan);                                   // phase 2: obstacles block the view
   const { S, doors, step } = samplesOf(plan, fac, C);
   const ov = (a, b) => a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9 && a.y < b.y + b.h - 1e-9 && b.y < a.y + a.h - 1e-9;
-  const clear = new Set(plan.rooms.filter(r => !plan.rooms.some(q => q !== r && ov(r, q))));
+  const obst = plan.obst || [];
+  const blocked = r => obst.some(o => segCrossesRoom([o.x1, o.y1, o.x2, o.y2], r));
+  const clear = new Set(plan.rooms.filter(r => !plan.rooms.some(q => q !== r && ov(r, q)) && !blocked(r)));
   const inR = (r, p) => p[0] > r.x && p[0] < r.x + r.w && p[1] > r.y && p[1] < r.y + r.h;
   let cands = [];
   for (const r of plan.rooms) {
     const ent = doors.some(d => d.kind === 'entrance' && d.pts.some(p => inR(r, p)));
-    if (canHost(r, fac, C, ent, !!relaxed)) cands.push(...roomCandidates(r, fac, C, doors));
+    if (canHost(r, fac, C, ent, !!relaxed)) { cands.push(...roomCandidates(r, fac, C, doors)); if (obst.length) cands.push(...aisleCandidates(r, obst, C)); }
   }
   if (cands.length > C.PLACE.maxCandidates) {                  // very big plans: keep an even spread
     const k = cands.length / C.PLACE.maxCandidates;
@@ -211,6 +243,10 @@ export function buildModel(plan, fac, C, relaxed) {
 
 /* ------------------------------------------------------------------ greedy + swaps on a model */
 
+// phase 2: a large hall (factory floor, warehouse) may hold more than AUTO.maxPerRoom cameras: one per HALL_M2_PER_CAM
+// square metres. Rooms up to maxPerRoom x HALL_M2_PER_CAM (1200 m2) keep the old cap, so every sample layout is unchanged.
+const HALL_M2_PER_CAM = 150;
+export const roomCap = (r, A) => r ? Math.max(A.maxPerRoom, Math.ceil(r.w * r.h / HALL_M2_PER_CAM)) : A.maxPerRoom;
 function optimise(M, C, fixed, nAdd, opts) {
   const A = C.AUTO, P = C.PLACE;
   const o = opts || {};
@@ -224,7 +260,7 @@ function optimise(M, C, fixed, nAdd, opts) {
   for (const c of fixed) { const r = roomAt(M.rooms, c.x, c.y); if (r) perRoom.set(r, (perRoom.get(r) || 0) + 1); }
   const allowed = (j, skip) => {
     const c = M.cands[j];
-    if ((perRoom.get(c.room) || 0) >= A.maxPerRoom) return false;
+    if ((perRoom.get(c.room) || 0) >= roomCap(c.room, A)) return false;
     for (const p of posOf()) if (p !== skip && Math.hypot(p.x - c.x, p.y - c.y) < A.minSpacingM) return false;
     return true;
   };
@@ -280,7 +316,7 @@ function optimise(M, C, fixed, nAdd, opts) {
         const g = gainOf(j);
         if (g > bg + 1e-9) {
           const c = M.cands[j];
-          let ok = (perRoom.get(c.room) || 0) < A.maxPerRoom;
+          let ok = (perRoom.get(c.room) || 0) < roomCap(c.room, A);
           if (ok) for (const p of fixedNow.concat(chosen.map(q => M.cands[q]))) if (p !== skip && Math.hypot(p.x - c.x, p.y - c.y) < A.minSpacingM) { ok = false; break; }
           if (ok) { best = j; bg = g; }
         }
@@ -344,6 +380,30 @@ function entrancesSeen(M, cnt) {
   return M.doors.every((d, k) => d.kind !== 'entrance' || ok[k]);
 }
 
+/** Phase 2: one candidate per entrance the cameras `fixed` do not see: the one that sees that entrance and the most
+ *  other unseen weight, keeping the spacing and per-room rules of optimise(). */
+function entranceFirst(M, C, fixed) {
+  const A = C.AUTO, cnt = new Uint16Array(M.S.length), chosen = [], perRoom = new Map();
+  for (const c of fixed) {
+    for (const i of viewOf({ ...c, room: roomAt(M.rooms, c.x, c.y) }, M.S, M.W, M.clear)) cnt[i]++;
+    const r = roomAt(M.rooms, c.x, c.y); if (r) perRoom.set(r, (perRoom.get(r) || 0) + 1);
+  }
+  const seen = k => M.S.some((s, i) => s.door === k && cnt[i]);
+  M.doors.forEach((d, k) => {
+    if (d.kind !== 'entrance' || seen(k)) return;
+    let best = null, bg = 0;
+    for (const c of M.cands) {
+      if ((perRoom.get(c.room) || 0) >= roomCap(c.room, A)) continue;
+      if (fixed.concat(chosen).some(p => Math.hypot(p.x - c.x, p.y - c.y) < A.minSpacingM)) continue;
+      let sees = false, g = 0;
+      for (const i of c.view) { if (M.S[i].door === k) sees = true; if (!cnt[i]) g += M.w[i]; }
+      if (sees && g > bg) { best = c; bg = g; }
+    }
+    if (best) { chosen.push(best); for (const i of best.view) cnt[i]++; perRoom.set(best.room, (perRoom.get(best.room) || 0) + 1); }
+  });
+  return chosen;
+}
+
 /**
  * Weak-coverage advice for the customer's current cameras.
  * @returns {{weak:boolean, cov:number, doors:Object, add:{cams:Array, n:number, cov:number, doors:Object, reached:boolean},
@@ -352,7 +412,7 @@ function entrancesSeen(M, cnt) {
  */
 export function coverageAdvice(plan, cams, fac, C, nextId, model) {
   const Wk = C.WEAK;
-  const covOf = list => computeCoverage({ W: plan.W, H: plan.H, rooms: plan.rooms, openings: plan.openings, cams: list }, C);
+  const covOf = list => computeCoverage({ W: plan.W, H: plan.H, rooms: plan.rooms, openings: plan.openings, obst: plan.obst, cams: list }, C);
   const now = covOf(cams);
   const isWeak = r => r.cov < Wk.minCoverage || r.doors.entrancesCovered < r.doors.entrances;
   const weak = plan.rooms.some(r => !isExcluded(r, C)) && isWeak(now);
@@ -361,15 +421,31 @@ export function coverageAdvice(plan, cams, fac, C, nextId, model) {
   const M = model || buildModel(plan, fac, C, true);
   // 1. extra cameras: one greedy run from the customer's cameras (up to WEAK.maxExtra), then the shortest prefix
   //    whose sample estimate passes the threshold with every entrance seen AND that the real grid confirms.
-  const seq = optimise(M, C, cams, Wk.maxExtra, { passes: 0 }).chosen;
-  const cnt = new Uint16Array(M.S.length);
-  for (const c of cams) for (const i of viewOf({ ...c, room: roomAt(M.rooms, c.x, c.y) }, M.S, M.W, M.clear)) cnt[i]++;
-  let extra = seq, real = null;
-  for (let n = 1; n <= seq.length; n++) {
-    for (const i of seq[n - 1].view) cnt[i]++;
-    if (n < seq.length && (estCov(M, cnt) < Wk.minCoverage || !entrancesSeen(M, cnt))) continue;
-    const r = covOf(cams.concat(seq.slice(0, n)));
-    if (!isWeak(r) || n === seq.length) { extra = seq.slice(0, n); real = r; break; }
+  // phase 2: big plans (factories, warehouses) may need more than WEAK.maxExtra; allow up to a third of the floor budget
+  // (unchanged while the budget is at most 3 x maxExtra = 36 cameras, i.e. every sample layout up to 1500 m2)
+  const maxExtra = Math.max(Wk.maxExtra, Math.ceil(planBudget(plan.rooms, fac, C) / 3));
+  const pick = force => {
+    const seq = force.concat(optimise(M, C, cams.concat(force), maxExtra - force.length, { passes: 0 }).chosen);
+    const cnt = new Uint16Array(M.S.length);
+    for (const c of cams) for (const i of viewOf({ ...c, room: roomAt(M.rooms, c.x, c.y) }, M.S, M.W, M.clear)) cnt[i]++;
+    for (let n = 1; n <= seq.length; n++) {
+      for (const i of seq[n - 1].view) cnt[i]++;
+      if (n < Math.max(1, force.length) || (n < seq.length && (estCov(M, cnt) < Wk.minCoverage || !entrancesSeen(M, cnt)))) continue;
+      const r = covOf(cams.concat(seq.slice(0, n)));
+      if (!isWeak(r) || n === seq.length) return { extra: seq.slice(0, n), real: r };
+    }
+    return { extra: seq, real: null };
+  };
+  let { extra, real } = pick([]);
+  // phase 2: the greedy run used the whole allowance on open floor and left an entrance unseen (a big hall, a store
+  // full of racks): first give every unseen entrance the candidate that sees it and most other unseen floor, then
+  // fill the rest. Layouts whose entrances were already seen are not touched.
+  if (real && real.doors.entrancesCovered < real.doors.entrances) {
+    const force = entranceFirst(M, C, cams);
+    if (force.length) {
+      const alt = pick(force);
+      if (alt.real && (alt.real.doors.entrancesCovered > real.doors.entrancesCovered || (alt.real.doors.entrancesCovered === real.doors.entrancesCovered && alt.real.cov > real.cov))) ({ extra, real } = alt);
+    }
   }
   if (!real) real = now;
   let k = 0;

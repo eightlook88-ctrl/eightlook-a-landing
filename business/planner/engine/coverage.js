@@ -10,7 +10,8 @@
  * A1 (2026-12-30): outdoor cameras (cam.out === true, see outdoor.js) are left out of the figure, the blind spots, the
  * per-room counts and the doors; only their visible polygon is returned in `vis` (for drawing). Plans without outdoor
  * cameras give exactly the same result as before. */
-import { walls, roomAt, visPoly, sees, isExcluded } from './geometry.js';
+import { roomAt, visPoly, sees, isExcluded } from './geometry.js';
+import { planWalls } from './obstacles.js';
 
 /**
  * Doors and entrances of a plan with the points a camera must see.
@@ -33,7 +34,7 @@ export function doorTargets(rooms, openings, C) {
 
 /** Which doors/entrances the cameras see. W = wall segments (optional, computed when missing). */
 export function doorStatus(plan, cams, C, W) {
-  const Wl = W || walls(plan.rooms, plan.openings);
+  const Wl = W || planWalls(plan);
   const list = doorTargets(plan.rooms, plan.openings, C).map(d => ({ ...d, covered: d.pts.some(p => cams.some(c => sees(c, p[0], p[1], Wl))) }));
   const ent = list.filter(d => d.kind === 'entrance'), drs = list.filter(d => d.kind === 'door');
   return {
@@ -50,7 +51,7 @@ export function doorStatus(plan, cams, C, W) {
  *   blind = row runs of uncovered cells [x, y, w, h]; vis = camera id -> visible polygon; doors = doorStatus().
  */
 export function computeCoverage(plan, C) {
-  const W = walls(plan.rooms, plan.openings);
+  const W = planWalls(plan);             // phase 2: obstacles (plan.obst) block the view too
   const vis = {};
   for (const c of plan.cams) vis[c.id] = visPoly(c, W);
   const ins = plan.cams.some(c => c.out === true) ? plan.cams.filter(c => c.out !== true) : plan.cams;   // indoor only

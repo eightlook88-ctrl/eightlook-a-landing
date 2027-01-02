@@ -435,3 +435,27 @@ body.imp-open{overflow:hidden}
   .imp-legend{display:none}
   #zBig{display:none}
 }
+/* phase 2 (2027-01-02): blind-spot zones, racks and obstacles, symbol size, detailed report, review additions */
+.zones{border:1.5px solid #d8c7c2;background:#FBF7F5;border-radius:12px;padding:10px 12px;margin:8px 0 6px;font-size:14px;line-height:1.5}
+.zones-t{margin:0 0 6px;font-weight:800;color:#7A1F16}
+.zones-l{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.zbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 8px;border:1px solid #e6d6d1;border-radius:10px;background:#fff;cursor:pointer;font:inherit;text-align:start;color:#222}
+.zbtn:hover,.zbtn:focus-visible{border-color:#7A1F16}
+.zbtn b{flex:0 0 26px;height:26px;border-radius:50%;background:#7A1F16;color:#fff;display:grid;place-items:center;font-size:13px}
+.zones .help{margin:6px 0 0}
+body.tool-rack #plan{cursor:crosshair}
+.rackgen,.obstbox{border:1px dashed #c9b29a;border-radius:10px;padding:8px 10px;margin:8px 0;background:#FBF7F1}
+.obstbox b{display:block;margin-bottom:6px;color:#6B4420}
+.zoom #zIcon[data-icon="1"] svg circle:last-child{r:3}
+.zoom #zIcon[data-icon="2"]{background:#FFF1E4;border-color:#F48C2C}
+.zoom #zIcon svg{width:24px;height:24px;fill:#111}
+.card.wide2{grid-column:1/-1}
+.tbl.sched td.arr{font-size:18px;line-height:1;text-align:center}
+.tbl.sched tr.long td:last-child{color:var(--bad);font-weight:700}
+.tbl.sched tr[data-from="new"] td:nth-child(4){color:#1d6b2c;font-weight:700}
+.zres,.cfl{margin:4px 0 10px;padding-inline-start:22px;line-height:1.7}
+.cfl li::marker{color:#E08600}
+.imp-rooms{display:grid;gap:6px;margin:6px 0}
+.imp-rooms .lbl{margin:0}
+.imp-rooms select{min-height:40px}
+@media(max-width:900px){.tbl.sched{font-size:13px}.tbl.sched th,.tbl.sched td{padding:6px 4px}}

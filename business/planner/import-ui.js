@@ -9,20 +9,31 @@ let open = null;   // one review at a time
 export function openImport(o) {
   if (open) return;
   const { pix, bgUrl, read: RD, C, t, dir } = o;
+  const fac = o.fac || 'other', roomKeys = o.roomKeys || ['r_room'];
   const reading = RD.readPlan(pix);
   const IW = pix.width, IH = pix.height, apronM = C.OUTDOOR.apronM;
   const st = {
     b: reading.building ? Object.assign({}, reading.building) : { x0: IW * 0.2, y0: IH * 0.2, x1: IW * 0.8, y1: IH * 0.8, guess: true },
     alt: 0, cuts: [], cams: [], sel: null, adding: false, rot: false, view: null,
-    ok: { scale: false, building: false, cuts: false, dirs: false, pairs: false, odd: false, other: false },
-    far: null, widthM: '', lenM: '', lenAck: false
+    ok: { scale: false, building: false, cuts: false, dirs: false, pairs: false, odd: false, other: false, ents: false, rooms: false },
+    far: null, widthM: '', lenM: '', lenAck: false,
+    // phase 2: entrances (breaks in the outline + added by the customer), area types, doors, camera type
+    ents: [], addingEnt: false, keys: [], roomSig: '', doors: true, camType: 'bullet'
   };
   let uid = 0;
   st.cams = reading.cams.map(c => ({ id: ++uid, x: c.x, y: c.y, dir: c.dir, conf: c.conf, why: c.why || '', grp: c.grp || 0, on: c.conf !== 'odd', one: false, ans: false }));
   // a pair group or an odd symbol counts as answered once the customer acted on it (or kept it as it is)
   const needs = () => { const seen = new Set(), L = []; for (const c of st.cams) { if (c.conf === 'pair') { if (seen.has(c.grp)) continue; seen.add(c.grp); L.push(c); } else if (c.conf === 'odd') L.push(c); } return L; };
   const answered = c => c.conf === 'pair' ? st.cams.some(q => q.grp === c.grp && q.ans) : c.ans;
-  const resetCuts = () => { st.cuts = RD.partitions(reading.lines, st.b).cuts.map(c => Object.assign(c, { on: true })); };
+  // phase 2: each inside line is a wall (splits rooms), a rack row (blocks the view only) or nothing; a line drawn with
+  // breaks starts as racks (plan-read.js `kind`)
+  const resetCuts = () => { st.cuts = RD.partitions(reading.lines, st.b).cuts.map(c => Object.assign(c, { st: c.kind || 'wall' })); };
+  let eid = 0;
+  const resetEnts = () => {
+    const user = st.ents.filter(e => e.user);
+    st.ents = (RD.outlineGaps ? RD.outlineGaps(reading.lines, st.b) : []).map(g => ({ id: ++eid, side: g.side, a: g.a, b: g.b, on: true }))
+      .concat(user.map(e => projEnt(e)).filter(Boolean));
+  };
   resetCuts();
 
   /* ---------- DOM */
@@ -63,6 +74,49 @@ export function openImport(o) {
     return out;
   };
 
+  /* ---------- phase 2 helpers: entrances and area types */
+  const sideLine = sd => sd === 'n' ? { o: 'h', k: st.b.y0, lo: st.b.x0, hi: st.b.x1 } : sd === 's' ? { o: 'h', k: st.b.y1, lo: st.b.x0, hi: st.b.x1 }
+    : sd === 'w' ? { o: 'v', k: st.b.x0, lo: st.b.y0, hi: st.b.y1 } : { o: 'v', k: st.b.x1, lo: st.b.y0, hi: st.b.y1 };
+  function projEnt(e) {   // keep a customer's entrance on its side when the frame changes
+    const L = sideLine(e.side), w = e.b - e.a, m = clamp((e.a + e.b) / 2, L.lo + w / 2, L.hi - w / 2);
+    return w < L.hi - L.lo ? Object.assign({}, e, { a: m - w / 2, b: m + w / 2 }) : null;
+  }
+  function entAt(p, reach) {   // nearest side within reach (image px) -> { side, pos }
+    let best = null, bd = reach;
+    for (const sd of ['n', 's', 'w', 'e']) {
+      const L = sideLine(sd), along = L.o === 'h' ? p.x : p.y, across = L.o === 'h' ? p.y : p.x;
+      if (along < L.lo || along > L.hi) continue;
+      const d = Math.abs(across - L.k); if (d < bd) { bd = d; best = { side: sd, pos: along, L }; }
+    }
+    return best;
+  }
+  const racksPx = () => st.cuts.filter(c => c.st === 'rack');
+  function roomsM() {   // rooms from the wall lines, in metres (null before the scale is known)
+    const m = mpp(); if (!m) return null;
+    return roomsFromCuts().map(r => ({ x: (r.x0 - st.b.x0) * m, y: (r.y0 - st.b.y0) * m, w: (r.x1 - r.x0) * m, h: (r.y1 - r.y0) * m }));
+  }
+  function syncKeys() {   // new suggestions whenever the rooms change (walls, frame or scale); the customer's picks are kept otherwise
+    const R = roomsM(); if (!R) { st.keys = []; st.roomSig = ''; return null; }
+    // racks are part of the key: a line switched wall -> racks -> off changes the proposal even when the rooms stay the same
+    const sig = JSON.stringify(R.map(r => [r.x, r.y, r.w, r.h].map(v => Math.round(v * 10)))) + racksPx().map(c => c.o + Math.round(c.k)).join();
+    if (sig !== st.roomSig) {
+      const m = mpp();
+      const racks = racksPx().map(c => c.o === 'h' ? [(c.a - st.b.x0) * m, (c.k - st.b.y0) * m, (c.b - st.b.x0) * m, (c.k - st.b.y0) * m] : [(c.k - st.b.x0) * m, (c.a - st.b.y0) * m, (c.k - st.b.x0) * m, (c.b - st.b.y0) * m]);
+      st.keys = RD.suggestKeys ? RD.suggestKeys(R, racks, fac) : R.map(() => 'r_room');
+      st.roomSig = sig; st.ok.rooms = false;
+    }
+    return R;
+  }
+  // the direction the planner will give a camera whose direction was not read (same rule as app.js applyImport):
+  // inside the building it faces the centre of its area, outside it faces away from the building
+  function sugDir(c) {
+    const deg = (x, y) => ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    if (inside(c)) { const r = roomsFromCuts().find(q => c.x > q.x0 && c.x < q.x1 && c.y > q.y0 && c.y < q.y1) || st.b; return Math.round(deg((r.x0 + r.x1) / 2 - c.x, (r.y0 + r.y1) / 2 - c.y)); }
+    const b = st.b, dx = c.x < b.x0 ? -1 : c.x > b.x1 ? 1 : 0, dy = c.y < b.y0 ? -1 : c.y > b.y1 ? 1 : 0;
+    return Math.round(deg(dx, dy || (dx ? 0 : 1)));
+  }
+  resetEnts();
+
   /* ---------- questions */
   function asks() {
     const L = [], m = mpp(), lo = lenOk(), W = bw() * m, H = bh() * m;
@@ -78,11 +132,22 @@ export function openImport(o) {
       (lo.has && lo.diff > 0.03 ? '<span class="warn">' + esc(t('impLenDiff', { p: Math.round(lo.diff * 100), e: fx(lo.exp) })) + '</span><label class="chk"><input type="checkbox" id="impLAck"' + (st.lenAck ? ' checked' : '') + '><span>' + esc(t('impLenAck')) + '</span></label>' : '') });
     L.push({ k: 'building', req: true, done: st.ok.building, html: '<b>' + esc(t(st.b.guess ? 'impBldGuess' : 'impBldQ')) + '</b><span class="help small">' + esc(t('impBldHelp')) + '</span>' +
       btn('bok', t('impYes'), st.ok.building) + (reading.alts.length ? btn('balt', t('impBldAlt')) : '') });
-    const nc = st.cuts.length;
-    if (nc) L.push({ k: 'cuts', req: true, done: st.ok.cuts, html: '<b>' + esc(t('impCutsQ', { n: st.cuts.filter(c => c.on).length, m: nc })) + '</b><span class="help small">' + esc(t('impCutsHelp')) + '</span>' + btn('cok', t('impReviewed'), st.ok.cuts) });
+    const nc = st.cuts.length, cn = k => st.cuts.filter(c => c.st === k).length;
+    if (nc) L.push({ k: 'cuts', req: true, done: st.ok.cuts, html: '<b>' + esc(t('impCutsQ2', { w: cn('wall'), r: cn('rack'), o: cn('off') })) + '</b><span class="help small">' + esc(t('impCutsHelp2')) + '</span>' + btn('cok', t('impReviewed'), st.ok.cuts) });
     else st.ok.cuts = true;
+    // phase 2: entrances
+    const ne = st.ents.filter(e => e.on).length;
+    L.push({ k: 'ents', req: true, done: st.ok.ents, html: '<b>' + esc(t('impEntQ', { n: ne })) + '</b><span class="help small">' + esc(t('impEntHelp')) + '</span>' +
+      '<div class="row">' + '<button type="button" class="btn ghost sm" data-a="addent" aria-pressed="' + (st.addingEnt ? 'true' : 'false') + '">' + esc(t('impAddEnt')) + '</button>' + btn('eok', t('impReviewed'), st.ok.ents) + '</div>' });
+    // phase 2: area types (after the scale) + doors between areas
+    const R = syncKeys();
+    if (!R) L.push({ k: 'rooms', req: true, done: false, html: '<b>' + esc(t('impRoomsQ', { n: roomsFromCuts().length })) + '</b><span class="help small">' + esc(t('impRoomsWait')) + '</span>' });
+    else L.push({ k: 'rooms', req: true, done: st.ok.rooms, html: '<b>' + esc(t('impRoomsQ', { n: R.length })) + '</b><span class="help small">' + esc(t('impRoomsHelp')) + '</span>' +
+      '<div class="imp-rooms">' + R.map((r, i) => '<label class="lbl"><span>' + esc(t('impRoomN', { n: i + 1, w: fx(r.w), h: fx(r.h) })) + '</span><select data-room="' + i + '">' +
+        roomKeys.concat(['excl']).map(k => '<option value="' + k + '"' + (st.keys[i] === k ? ' selected' : '') + '>' + esc(t(k === 'excl' ? 'exclType' : k)) + '</option>').join('') + '</select></label>').join('') + '</div>' +
+      (R.length > 1 ? '<label class="chk"><input type="checkbox" id="impDoors"' + (st.doors ? ' checked' : '') + '><span>' + esc(t('impDoors')) + '</span></label>' : '') + btn('rok', t('impReviewed'), st.ok.rooms) });
     const nd = st.cams.filter(c => c.on && c.conf === 'dir').length;
-    if (nd) L.push({ k: 'dirs', req: true, done: st.ok.dirs, html: '<b>' + esc(t('impDirQ', { n: nd })) + '</b><span class="help small">' + esc(t('impDirHelp')) + '</span>' + btn('dok', t('impReviewed'), st.ok.dirs) });
+    if (nd) L.push({ k: 'dirs', req: true, done: st.ok.dirs, html: '<b>' + esc(t('impDirQ', { n: nd })) + '</b><span class="help small">' + esc(t('impDirHelp')) + ' ' + esc(t('impSugDir')) + '</span>' + btn('dok', t('impReviewed'), st.ok.dirs) });
     else st.ok.dirs = true;
     const pairs = needs().filter(c => c.conf === 'pair'), pLeft = pairs.filter(c => !answered(c)).length;
     st.ok.pairs = !pLeft;
@@ -94,6 +159,7 @@ export function openImport(o) {
     if (far) L.push({ k: 'far', req: true, done: !!st.far, html: '<b>' + esc(t('impFarQ', { n: far, a: apronM })) + '</b>' +
       '<label class="chk"><input type="radio" name="impFar" value="edge"' + (st.far === 'edge' ? ' checked' : '') + '><span>' + esc(t('impFarEdge')) + '</span></label>' +
       '<label class="chk"><input type="radio" name="impFar" value="drop"' + (st.far === 'drop' ? ' checked' : '') + '><span>' + esc(t('impFarDrop')) + '</span></label>' });
+    L.push({ k: 'ctype', req: false, done: true, html: '<b>' + esc(t('impCamT')) + '</b>' + ['bullet', 'dome', 'mix'].map(v => '<label class="chk"><input type="radio" name="impCT" value="' + v + '"' + (st.camType === v ? ' checked' : '') + '><span>' + esc(t('impCT_' + v)) + '</span></label>').join('') });
     L.push({ k: 'other', req: true, done: st.ok.other, html: '<b>' + esc(t('impOtherQ')) + '</b><span class="help small">' + esc(t('impOtherHelp')) + '</span>' + btn('xok', t('impReviewed'), st.ok.other) });
     if (reading.ignored) L.push({ k: 'info', req: false, done: true, html: '<span class="help small">' + esc(t('impIgnored', { n: reading.ignored })) + '</span>' });
     L.push({ k: 'note', req: false, done: true, html: '<span class="help small">' + esc(t('impNote')) + '</span>' });
@@ -144,12 +210,25 @@ export function openImport(o) {
     o2.push('<rect x="' + b.x0 + '" y="' + b.y0 + '" width="' + bw() + '" height="' + bh() + '" fill="#F48C2C" fill-opacity="0.06" stroke="#F48C2C" stroke-width="' + 3 * k + '" stroke-dasharray="' + 10 * k + ' ' + 6 * k + '"/>');
     st.cuts.forEach((c, i) => {
       const xy = c.o === 'h' ? [c.a, c.k, c.b, c.k] : [c.k, c.a, c.k, c.b];
+      const col = c.st === 'wall' ? '#1E6FD9' : c.st === 'rack' ? '#8A5A2B' : '#9AA4B2', sw = (c.st === 'rack' ? 5 : c.st === 'wall' ? 3 : 2) * k;
+      const dash = c.st === 'rack' ? 10 * k + ' ' + 4 * k : c.st === 'off' ? 4 * k + ' ' + 4 * k : '';
       o2.push('<line data-cut="' + i + '" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="transparent" stroke-width="' + 18 * k + '"/>' +
-        '<line pointer-events="none" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="' + (c.on ? '#1E6FD9' : '#9AA4B2') + '" stroke-width="' + (c.on ? 3 : 2) * k + '" stroke-dasharray="' + (c.on ? '' : 4 * k + ' ' + 4 * k) + '"/>');
+        '<line pointer-events="none" data-cut-st="' + c.st + '" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="' + col + '" stroke-width="' + sw + '" stroke-dasharray="' + dash + '"/>');
+    });
+    // phase 2: area numbers (match the area-type question) and entrances on the frame
+    roomsFromCuts().forEach((r, i) => {
+      const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, rr = 10 * k;
+      o2.push('<g pointer-events="none" data-area="' + (i + 1) + '"><circle cx="' + cx + '" cy="' + cy + '" r="' + rr + '" fill="#1E6FD9" fill-opacity=".85" stroke="#fff" stroke-width="' + 2 * k + '"/><text x="' + cx + '" y="' + cy + '" font-size="' + 11 * k + '" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="800">' + (i + 1) + '</text></g>');
     });
     const fs = 13 * k, lbl = (x, y, txt) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="800" style="paint-order:stroke" stroke="#F48C2C" stroke-width="' + 5 * k + '">' + esc(txt) + '</text>';
     o2.push('<line x1="' + b.x0 + '" y1="' + b.y0 + '" x2="' + b.x1 + '" y2="' + b.y0 + '" stroke="#F48C2C" stroke-width="' + 6 * k + '"/>');   // the width side, drawn solid
     o2.push(lbl((b.x0 + b.x1) / 2, b.y0 - 14 * k, t('impWLabel')) + lbl(b.x0 - 16 * k, (b.y0 + b.y1) / 2, t('impLLabel')));
+    // entrances above the width line and its label (a gap in the top side sits under them)
+    for (const e of st.ents) {
+      const L = sideLine(e.side), xy = L.o === 'h' ? [e.a, L.k, e.b, L.k] : [L.k, e.a, L.k, e.b];
+      o2.push('<g data-ent="' + e.id + '"><line x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="transparent" stroke-width="' + 22 * k + '"/>' +
+        '<line pointer-events="none" x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="' + (e.on ? '#C8261B' : '#9AA4B2') + '" stroke-width="' + (e.on ? 7 : 3) * k + '" stroke-linecap="round"' + (e.on ? '' : ' stroke-dasharray="' + 3 * k + ' ' + 3 * k + '"') + '/></g>');
+    }
     for (const [hx, hy, h] of [[b.x0, b.y0, 'nw'], [b.x1, b.y0, 'ne'], [b.x0, b.y1, 'sw'], [b.x1, b.y1, 'se']])
       o2.push('<circle data-h="' + h + '" cx="' + hx + '" cy="' + hy + '" r="' + 9 * k + '" fill="#fff" stroke="#F48C2C" stroke-width="' + 3 * k + '"/>');
     const m = mpp();
@@ -159,11 +238,17 @@ export function openImport(o) {
       const rr = 8 * k, sel = st.sel === c.id;
       let g = '<g data-cam="' + c.id + '" transform="translate(' + c.x + ' ' + c.y + ')"><circle r="' + 16 * k + '" fill="transparent"/>';
       if (c.on && c.dir !== null && !(c.grp && c.one)) { const a = c.dir * Math.PI / 180; g += '<line x1="0" y1="0" x2="' + Math.cos(a) * 24 * k + '" y2="' + Math.sin(a) * 24 * k + '" stroke="' + col + '" stroke-width="' + 3 * k + '" stroke-linecap="round"/>'; }
+      else if (c.on && c.dir === null && !(c.grp && c.one)) { const a = sugDir(c) * Math.PI / 180; g += '<line data-sug="1" x1="0" y1="0" x2="' + Math.cos(a) * 24 * k + '" y2="' + Math.sin(a) * 24 * k + '" stroke="' + col + '" stroke-width="' + 2.5 * k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '" stroke-linecap="round"/>'; }
       g += '<circle r="' + rr + '" fill="' + (c.on ? '#fff' : '#FDECEA') + '" stroke="' + col + '" stroke-width="' + (sel ? 4 : 2.5) * k + '"' + (far ? ' stroke-dasharray="' + 3 * k + ' ' + 2 * k + '"' : '') + '/>';
       if (!c.on) g += '<path d="M' + -rr * .6 + ' ' + -rr * .6 + 'L' + rr * .6 + ' ' + rr * .6 + 'M' + rr * .6 + ' ' + -rr * .6 + 'L' + -rr * .6 + ' ' + rr * .6 + '" stroke="#C62828" stroke-width="' + 2 * k + '"/>';
       else if (c.conf !== 'ok') g += '<text font-size="' + 11 * k + '" text-anchor="middle" dominant-baseline="central" fill="' + col + '" font-weight="800">?</text>';
       if (sel) g += '<circle r="' + 13 * k + '" fill="none" stroke="#111" stroke-width="' + 1.5 * k + '"/>';
       o2.push(g + '</g>');
+    }
+    // entrance touch strips again above the camera symbols (a camera's wide touch circle on a phone would hide them)
+    for (const e of st.ents) {
+      const L = sideLine(e.side), xy = L.o === 'h' ? [e.a, L.k, e.b, L.k] : [L.k, e.a, L.k, e.b];
+      o2.push('<g data-ent="' + e.id + '" data-ent-hit="1"><line x1="' + xy[0] + '" y1="' + xy[1] + '" x2="' + xy[2] + '" y2="' + xy[3] + '" stroke="transparent" stroke-width="' + 14 * k + '"/></g>');
     }
     const body = o2.join('');
     svg.innerHTML = st.rot ? '<g id="impG" transform="translate(' + IH + ',0) rotate(90)">' + body + '</g>' : '<g id="impG">' + body + '</g>';
@@ -185,10 +270,12 @@ export function openImport(o) {
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.size === 2) { const [a, b2] = [...ptrs.values()]; drag = { kind: 'pinch', d0: Math.hypot(a.x - b2.x, a.y - b2.y), v0: Object.assign({}, st.view) }; return; }
     svg.setPointerCapture(e.pointerId);
-    const el = e.target.closest('[data-cam],[data-h],[data-cut]'), p = toImg(e.clientX, e.clientY);
+    // while adding an entrance every tap (except the corner handles) places it, even on a camera or a line near the outline
+    const el = e.target.closest(st.addingEnt ? '[data-h]' : '[data-cam],[data-h],[data-ent],[data-cut]'), p = toImg(e.clientX, e.clientY);
     if (el && el.hasAttribute('data-cam')) { const c = st.cams.find(q => q.id === +el.getAttribute('data-cam')); drag = { kind: 'cam', c, sx: e.clientX, sy: e.clientY, moved: false, ox: p.x - c.x, oy: p.y - c.y }; return; }
     if (el && el.hasAttribute('data-h')) { drag = { kind: 'h', h: el.getAttribute('data-h') }; return; }
-    if (el && el.hasAttribute('data-cut')) { drag = { kind: 'cut', i: +el.getAttribute('data-cut'), sx: e.clientX, sy: e.clientY }; return; }
+    if (el && el.hasAttribute('data-ent') && !st.addingEnt) { drag = { kind: 'ent', id: +el.getAttribute('data-ent') }; return; }
+    if (el && el.hasAttribute('data-cut') && !st.addingEnt) { drag = { kind: 'cut', i: +el.getAttribute('data-cut'), sx: e.clientX, sy: e.clientY }; return; }
     drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, v0: Object.assign({}, st.view), moved: false, p };
   });
   svg.addEventListener('pointermove', e => {
@@ -214,17 +301,22 @@ export function openImport(o) {
     ptrs.delete(e.pointerId);
     const d = drag; drag = null; if (!d) return;
     if (d.kind === 'cam') { if (!d.moved) st.sel = st.sel === d.c.id ? null : d.c.id; redraw(); }
-    else if (d.kind === 'h') { delete st.b.guess; resetCuts(); st.ok.cuts = false; st.ok.building = false; redraw(); }
-    else if (d.kind === 'cut') { const c = st.cuts[d.i]; c.on = !c.on; redraw(); }
+    else if (d.kind === 'h') { delete st.b.guess; resetCuts(); resetEnts(); st.ok.cuts = false; st.ok.building = false; st.ok.ents = false; redraw(); }
+    else if (d.kind === 'cut') { const c = st.cuts[d.i]; c.st = c.st === 'wall' ? 'rack' : c.st === 'rack' ? 'off' : 'wall'; redraw(); }
+    else if (d.kind === 'ent') { const en = st.ents.find(q => q.id === d.id); if (en) { if (en.user) st.ents = st.ents.filter(q => q !== en); else en.on = !en.on; } redraw(); }
     else if (d.kind === 'pan' && !d.moved) {
-      if (st.adding) { const c = { id: ++uid, x: d.p.x, y: d.p.y, dir: 0, conf: 'ok', why: 'user', grp: 0, on: true, one: false }; st.cams.push(c); st.sel = c.id; setAdding(false); }
+      if (st.addingEnt) {
+        const r = svg.getBoundingClientRect(), v = st.view, kk = r.width ? Math.max(v.w / r.width, v.h / r.height) : 1, hit = entAt(d.p, 30 * kk);
+        if (hit) { const m = mpp(), L = hit.L, w = m ? 2 / m : 0.03 * (L.hi - L.lo), a = clamp(hit.pos - w / 2, L.lo, L.hi - w); st.ents.push({ id: ++eid, side: hit.side, a, b: a + w, on: true, user: true }); setAddingEnt(false); }
+      } else if (st.adding) { const c = { id: ++uid, x: d.p.x, y: d.p.y, dir: 0, conf: 'ok', why: 'user', grp: 0, on: true, one: false }; st.cams.push(c); st.sel = c.id; setAdding(false); }
       else st.sel = null;
       redraw();
     }
   };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', e => { e.preventDefault(); const p = toView(e.clientX, e.clientY); zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, p.x, p.y); }, { passive: false });
-  const setAdding = on => { st.adding = on; $q('[data-a="add"]').setAttribute('aria-pressed', on ? 'true' : 'false'); root.classList.toggle('imp-adding', on); };
+  const setAddingEnt = on => { st.addingEnt = on; if (on) setAdding(false); root.classList.toggle('imp-adding', on || st.adding); side(); };
+  const setAdding = on => { st.adding = on; if (on && st.addingEnt) { st.addingEnt = false; side(); } $q('[data-a="add"]').setAttribute('aria-pressed', on ? 'true' : 'false'); root.classList.toggle('imp-adding', on); };
 
   /* ---------- buttons and inputs */
   root.addEventListener('click', e => {
@@ -235,12 +327,15 @@ export function openImport(o) {
       case 'close': close(); return;
       case 'apply': doApply(); return;
       case 'add': setAdding(!st.adding); return;
+      case 'addent': setAddingEnt(!st.addingEnt); return;
+      case 'eok': st.ok.ents = true; break;
+      case 'rok': st.ok.rooms = true; break;
       case 'zin': zoomAt(1 / 1.25, v.x + v.w / 2, v.y + v.h / 2); return;
       case 'zout': zoomAt(1.25, v.x + v.w / 2, v.y + v.h / 2); return;
       case 'fit': fit(); draw(); return;
       case 'rot': st.rotUser = !st.rot; fit(); draw(); return;
       case 'bok': st.ok.building = true; delete st.b.guess; break;
-      case 'balt': { const all = [reading.building].concat(reading.alts).filter(Boolean); st.alt = (st.alt + 1) % all.length; st.b = Object.assign({}, all[st.alt]); resetCuts(); st.ok.building = false; st.ok.cuts = false; break; }
+      case 'balt': { const all = [reading.building].concat(reading.alts).filter(Boolean); st.alt = (st.alt + 1) % all.length; st.b = Object.assign({}, all[st.alt]); resetCuts(); resetEnts(); st.ok.building = false; st.ok.cuts = false; st.ok.ents = false; break; }
       case 'cok': st.ok.cuts = true; break;
       case 'dok': st.ok.dirs = true; break;
       case 'xok': st.ok.other = true; break;
@@ -260,6 +355,9 @@ export function openImport(o) {
   root.addEventListener('change', e => {
     if (e.target.id === 'impLAck') { st.lenAck = e.target.checked; side(); }
     else if (e.target.name === 'impFar') { st.far = e.target.value; redraw(); }
+    else if (e.target.name === 'impCT') { st.camType = e.target.value; side(); }
+    else if (e.target.id === 'impDoors') { st.doors = e.target.checked; }
+    else if (e.target.hasAttribute && e.target.hasAttribute('data-room')) { st.keys[+e.target.getAttribute('data-room')] = e.target.value; st.ok.rooms = false; redraw(); }
   });
   const onKey = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
@@ -274,7 +372,9 @@ export function openImport(o) {
       if (far && st.far === 'drop') continue;
       cams.push(c);
     }
-    const res = RD.toPlan(reading, { building: st.b, rooms: roomsFromCuts(), cams: cams.map(c => ({ x: c.x, y: c.y, dir: c.dir })) }, m, Infinity);
+    const res = RD.toPlan(reading, { building: st.b, rooms: roomsFromCuts(), cams: cams.map(c => ({ x: c.x, y: c.y, dir: c.dir })),
+      racks: racksPx(), ents: st.ents.filter(e => e.on) }, m, Infinity);
+    res.keys = st.keys.slice(); res.doors = st.doors; res.camType = st.camType;   // phase 2
     // toPlan with an infinite band marks every camera outside the building as outdoor; app.js clamps those beyond the
     // band onto its edge (the customer chose «ضعها على الحافة» for them, or there are none).
     close();
@@ -284,7 +384,7 @@ export function openImport(o) {
   function roomsFromCuts() {
     let rooms = [Object.assign({}, st.b)];
     for (const c of st.cuts) {
-      if (!c.on) continue;
+      if (c.st !== 'wall') continue;
       const next = [];
       for (const r of rooms) {
         if (c.o === 'h' && c.k > r.y0 + 1 && c.k < r.y1 - 1 && c.a <= r.x0 + 6 && c.b >= r.x1 - 6) { next.push({ x0: r.x0, x1: r.x1, y0: r.y0, y1: c.k }, { x0: r.x0, x1: r.x1, y0: c.k, y1: r.y1 }); }
@@ -302,7 +402,7 @@ export function openImport(o) {
 
   requestAnimationFrame(() => { st.view = null; redraw(); const w = root.querySelector('#impW'); if (w) w.focus({ preventScroll: true }); });
   // read-only hook for the automated checks (no pixels, no secrets)
-  window.__planImport = { reading: { cams: reading.cams.length, ignored: reading.ignored, building: reading.building, alts: reading.alts.length, cuts: st.cuts.length }, state: st, active, roomsFromCuts, select: id => { st.sel = id; redraw(); } };
+  window.__planImport = { reading: { cams: reading.cams.length, ignored: reading.ignored, building: reading.building, alts: reading.alts.length, cuts: st.cuts.length, gaps: (reading.gaps || []).length }, state: st, active, roomsFromCuts, roomsM, select: id => { st.sel = id; redraw(); }, redraw };
 }
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

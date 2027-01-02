@@ -56,8 +56,15 @@ export function planMarkup(x, o) {
       : (o.edit && U.pop === c.id ? ' class="sweep" style="transform-origin:' + (c.x * S).toFixed(1) + 'px ' + (c.y * S).toFixed(1) + 'px"' : '');
     out.push('<path' + anim + ' d="' + pathOf(vp) + '" fill="' + (ou ? '#2F80C8' : '#F48C2C') + '" fill-opacity="' + (isSel ? .34 : .22) + '" stroke="' + (ou ? '#1D5F99' : '#D9741A') + '" stroke-opacity=".9" stroke-width="' + (isSel ? 2 : 1.2) + '" vector-effect="non-scaling-stroke" pointer-events="none"/>');
   });
-  // walls (room edges minus doors)
-  out.push('<path d="' + rc.walls.map(w => 'M' + w[0] * S + ' ' + w[1] * S + 'L' + w[2] * S + ' ' + w[3] * S).join('') + '" stroke="#111" stroke-width="2.6" stroke-linecap="square" vector-effect="non-scaling-stroke" fill="none" pointer-events="none"/>');
+  // walls (room edges minus doors). Phase 2: obstacles (P.plan.obst) are the last rc.walls entries and draw below on
+  // their own: a partial wall in black, a rack row as a thick brown dashed band
+  const nOb = (P.plan.obst || []).length, wallSegs = nOb ? rc.walls.slice(0, rc.walls.length - nOb) : rc.walls;
+  if (nOb) for (const ob of P.plan.obst) {
+    const selO = o.edit && U.step === 2 && U.selObst === ob.id, rack = ob.k === 'rack';
+    out.push('<g data-obst="' + ob.id + '"' + (o.edit && U.step === 2 ? '' : ' pointer-events="none"') + '>' + (o.edit && U.step === 2 ? '<line x1="' + ob.x1 * S + '" y1="' + ob.y1 * S + '" x2="' + ob.x2 * S + '" y2="' + ob.y2 * S + '" stroke="transparent" stroke-width="' + (18 * k).toFixed(1) + '"/>' : '') +
+      '<line x1="' + ob.x1 * S + '" y1="' + ob.y1 * S + '" x2="' + ob.x2 * S + '" y2="' + ob.y2 * S + '" stroke="' + (selO ? '#D9741A' : rack ? '#8A5A2B' : '#111') + '" stroke-width="' + (rack ? 6 : 2.6) + '" stroke-opacity="' + (rack ? .8 : 1) + '"' + (rack ? ' stroke-dasharray="10 4"' : '') + ' stroke-linecap="butt" vector-effect="non-scaling-stroke" pointer-events="none"/></g>');
+  }
+  out.push('<path d="' + wallSegs.map(w => 'M' + w[0] * S + ' ' + w[1] * S + 'L' + w[2] * S + ' ' + w[3] * S).join('') + '" stroke="#111" stroke-width="2.6" stroke-linecap="square" vector-effect="non-scaling-stroke" fill="none" pointer-events="none"/>');
   // doors: swing arc + leaf
   for (const d of P.plan.openings) {
     const L = d.len * S, cx = d.x * S, cy = d.y * S;
@@ -75,6 +82,15 @@ export function planMarkup(x, o) {
       const cx = d.x * S, cy = d.y * S, big = d.kind === 'entrance' ? 1.25 : 1;
       out.push('<g data-door-bad="' + d.kind + '" pointer-events="none"><circle cx="' + cx + '" cy="' + cy + '" r="' + rr * big + '" fill="#C8261B" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
         '<path d="M' + cx + ' ' + (cy - rr * .55 * big) + 'V' + (cy + rr * .12 * big) + 'M' + cx + ' ' + (cy + rr * .45 * big) + 'v.1" stroke="#fff" stroke-width="' + (2.6 * k).toFixed(2) + '" stroke-linecap="round"/></g>');
+    }
+  }
+  // phase 2: numbered blind-spot zones (x.zones from engine/blind.js; only when the caller passes them)
+  if (o.blind && x.zones && x.zones.length && P.cams.length) {
+    const zr = 9 * k;
+    for (const z of x.zones.slice(0, 12)) {
+      const cx = z.x * S, cy = z.y * S;
+      out.push('<g data-zone="' + z.n + '" pointer-events="none"><circle cx="' + cx + '" cy="' + cy + '" r="' + zr + '" fill="#7A1F16" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+        '<text x="' + cx + '" y="' + (cy + zr * .06) + '" font-size="' + (zr * 1.1).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-weight="800" font-family="Segoe UI,Arial,sans-serif">' + z.n + '</text></g>');
     }
   }
   // room labels (one label, in the current language only); excluded rooms add a second line
@@ -163,6 +179,11 @@ export function planMarkup(x, o) {
     const dx = Math.min(drag.x0, drag.x1), dy = Math.min(drag.y0, drag.y1), dw = Math.abs(drag.x1 - drag.x0), dh = Math.abs(drag.y1 - drag.y0);
     out.push('<rect x="' + dx * S + '" y="' + dy * S + '" width="' + dw * S + '" height="' + dh * S + '" fill="#F48C2C" fill-opacity=".12" stroke="#D9741A" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" pointer-events="none"/>');
     out.push('<text x="' + (dx + dw / 2) * S + '" y="' + (dy + dh / 2) * S + '" font-size="' + (13 * k).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#9A4D00" font-weight="800" pointer-events="none">' + fmt(dw, 1) + ' × ' + fmt(dh, 1) + ' ' + t('u_m') + '</text>');
+  }
+  // phase 2: draft obstacle while drawing a rack row / partial wall
+  if (o.edit && drag && drag.kind === 'rack') {
+    out.push('<line x1="' + drag.x0 * S + '" y1="' + drag.y0 * S + '" x2="' + drag.x1 * S + '" y2="' + drag.y1 * S + '" stroke="#8A5A2B" stroke-width="6" stroke-opacity=".6" stroke-dasharray="10 4" vector-effect="non-scaling-stroke" pointer-events="none"/>');
+    out.push('<text x="' + (drag.x0 + drag.x1) / 2 * S + '" y="' + ((drag.y0 + drag.y1) / 2 * S - 12 * k) + '" font-size="' + (13 * k).toFixed(1) + '" text-anchor="middle" fill="#6B4420" font-weight="800" pointer-events="none" style="paint-order:stroke" stroke="#fff" stroke-width="' + (3 * k).toFixed(1) + '">' + fmt(Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0), 1) + ' ' + t('u_m') + '</text>');
   }
   return out.join('');
 }

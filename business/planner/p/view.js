@@ -11,6 +11,7 @@ import { C } from '../constants.js';
 import { I18N } from '../i18n.js';
 import { isExcluded } from '../engine/geometry.js';
 import { computeCoverage } from '../engine/coverage.js';
+import { blindZones } from '../engine/blind.js';
 import { parseProject } from '../engine/project.js';
 import { staticPlan } from '../render/plan-svg.js';
 import { readConfig, TOKEN_RE, PLAN_NO_RE } from '../engine/plan-link.js';
@@ -116,7 +117,7 @@ function render() {
   const lb = $('vLang'); lb.hidden = false; lb.textContent = t('langBtn');
   const locale = lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB';
   let ds = ''; try { const d = new Date(D.createdAt); ds = isNaN(d) ? '' : d.toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' }); } catch (e) { ds = ''; }
-  const x = { P, U: { lang, step: 6, sel: null, selRoom: null, sweep: 0, pop: null }, rc, t, dir: I18N[lang].dir, C, coarse: false, drag: null, tool: 'select' };
+  const x = { P, U: { lang, step: 6, sel: null, selRoom: null, sweep: 0, pop: null }, rc, t, dir: I18N[lang].dir, C, coarse: false, drag: null, tool: 'select', zones: blindZones(rc, P.plan).zones };
   const priv = P.plan.rooms.some(r => isExcluded(r, C));
   $('vMain').innerHTML =
     '<section class="vhead"><p class="vkick">' + esc(L.ro) + '</p><h1 id="vTitle"></h1>' +
@@ -157,7 +158,7 @@ async function start() {
     if (!j || !PLAN_NO_RE.test(j.planNo || '') || !j.snapshot) return unavailable();
     P = parseProject(j.snapshot, C);
     P.plan.bg = null;                                       // never an image, even if one slipped through
-    rc = computeCoverage({ W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms, openings: P.plan.openings, cams: P.cams }, C);
+    rc = computeCoverage({ W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms, openings: P.plan.openings, obst: P.plan.obst, cams: P.cams }, C);
     D = { planNo: j.planNo, createdAt: j.createdAt, results: j.results && typeof j.results === 'object' ? j.results : {}, title: j.title, lang: j.lang };
   } catch (e) { return unavailable(); }
   let q = '';

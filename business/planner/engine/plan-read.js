@@ -30,7 +30,12 @@ export const READ = Object.freeze({
   partSpan: 0.8,        // a partition crosses at least this share of the room it splits
   minPartPx: 30, minPartFrac: 0.1,   // rooms thinner than this (px, or share of the building's shorter side) are not proposed
   wallReachPx: 30,      // a direction that crosses the building outline within this distance is asked
-  lensRatio: 1.25       // the lens end must be this much narrower than the mount end to trust a direction
+  lensRatio: 1.25,      // the lens end must be this much narrower than the mount end to trust a direction
+  // phase 2 (2027-01-02)
+  rackSupport: 0.97,    // a partition drawn with breaks (support below this) is more likely a rack row than a wall
+  gapMinFrac: 0.015, gapMinPx: 8, gapMaxFrac: 0.25,   // a break in the outline this long (share of the side) = a possible entrance
+  gapEndFrac: 0.03,     // breaks this close to a corner are ignored (corner drawing gaps)
+  corridorM: 3.5, corridorRatio: 3   // a room at most this wide (m) and this elongated is proposed as a corridor
 });
 
 const gray = (d, i) => (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
@@ -146,12 +151,62 @@ export function partitions(lines, rect, R = READ) {
       }
     }
     if (!best || w < 2 * minPx && best.o === 'v' || h < 2 * minPx && best.o === 'h') { rooms.push(r); return; }
-    cuts.push(best.o === 'h' ? { o: 'h', k: best.k, a: r.x0, b: r.x1, f: best.f } : { o: 'v', k: best.k, a: r.y0, b: r.y1, f: best.f });
+    const kind = best.f < R.rackSupport ? 'rack' : 'wall';     // phase 2: a broken line = a rack row (asked)
+    cuts.push(best.o === 'h' ? { o: 'h', k: best.k, a: r.x0, b: r.x1, f: best.f, kind } : { o: 'v', k: best.k, a: r.y0, b: r.y1, f: best.f, kind });
     if (best.o === 'h') { split({ x0: r.x0, x1: r.x1, y0: r.y0, y1: best.k }, depth + 1); split({ x0: r.x0, x1: r.x1, y0: best.k, y1: r.y1 }, depth + 1); }
     else { split({ x0: r.x0, x1: best.k, y0: r.y0, y1: r.y1 }, depth + 1); split({ x0: best.k, x1: r.x1, y0: r.y0, y1: r.y1 }, depth + 1); }
   };
   split(rect, 0);
   return { rooms, cuts };
+}
+
+/**
+ * Possible entrances (phase 2): breaks in the building outline. Lines drawn along a side (within a few pixels) are
+ * grouped by their offset; any group that draws at least half the side and leaves a break of plausible door length
+ * gives a candidate. Returns [{side:'n'|'s'|'w'|'e', o, k, a, b}] in pixels (a..b = the break along the side).
+ * Only a suggestion: the customer confirms each one and adds the ones the drawing does not show.
+ */
+export function outlineGaps(lines, b, R = READ) {
+  const sides = [['n', 'h', b.y0, b.x0, b.x1], ['s', 'h', b.y1, b.x0, b.x1], ['w', 'v', b.x0, b.y0, b.y1], ['e', 'v', b.x1, b.y0, b.y1]];
+  const out = [];
+  for (const [side, o, k, a, z] of sides) {
+    const L = z - a, gMin = Math.max(R.gapMinPx, R.gapMinFrac * L), gMax = R.gapMaxFrac * L, end = R.gapEndFrac * L;
+    const near = lines.filter(s => s.o === o && Math.abs(s.k - k) <= R.sideTolPx + 3 && s.b > a && s.a < z).sort((p, q) => p.k - q.k);
+    const groups = [];
+    for (const s of near) { const g = groups.find(q => Math.abs(q.k - s.k) <= 1.5); if (g) g.list.push(s); else groups.push({ k: s.k, list: [s] }); }
+    const found = [];
+    for (const g of groups) {
+      const iv = g.list.map(s => [Math.max(a, s.a), Math.min(z, s.b)]).sort((p, q) => p[0] - q[0]);
+      let cov = 0, cur = a; const gaps = [];
+      for (const [p, q] of iv) { if (p > cur) gaps.push([cur, p]); if (q > cur) { cov += q - Math.max(p, cur); cur = q; } }
+      if (cur < z) gaps.push([cur, z]);
+      if (cov < 0.5 * L) continue;
+      for (const [p, q] of gaps) if (q - p >= gMin && q - p <= gMax && p > a + end && q < z - end) found.push([p, q]);
+    }
+    found.sort((p, q) => p[0] - q[0]);
+    for (const [p, q] of found) { const m = out.find(e => e.side === side && p < e.b && q > e.a); if (m) { m.a = Math.min(m.a, p); m.b = Math.max(m.b, q); } else out.push({ side, o, k, a: p, b: q }); }
+  }
+  return out;
+}
+
+/**
+ * Proposed room types (phase 2) for rooms in metres: a room holding a rack row is a store, a long narrow room is a
+ * corridor, the largest remaining room is the facility's main floor, small rooms are offices, the rest are plain
+ * rooms. The customer reviews every proposal. racks = [[x1, y1, x2, y2]] in metres.
+ */
+export const MAIN_ROOM = Object.freeze({ factory: 'r_prod', warehouse: 'r_store', workshop: 'r_bay', showroom: 'r_showfloor', restaurant: 'r_dining', office: 'r_hall', clinic: 'r_waiting', other: 'r_hall' });
+export function suggestKeys(rooms, racks, fac, R = READ) {
+  const inR = (r, x, y) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
+  const keys = rooms.map(r => {
+    if ((racks || []).some(s => inR(r, (s[0] + s[2]) / 2, (s[1] + s[3]) / 2))) return 'r_store';
+    const sh = Math.min(r.w, r.h), lg = Math.max(r.w, r.h);
+    if (sh <= R.corridorM && lg / sh >= R.corridorRatio) return 'r_corridor';
+    return null;
+  });
+  let big = -1;
+  rooms.forEach((r, i) => { if (keys[i] === null && (big < 0 || r.w * r.h > rooms[big].w * rooms[big].h)) big = i; });
+  if (big >= 0) keys[big] = MAIN_ROOM[fac] || MAIN_ROOM.other;
+  return keys.map((k, i) => k || (rooms[i].w * rooms[i].h < 40 ? 'r_office' : 'r_room'));
 }
 
 /** Red symbol blobs (8-neighbour, 2 px reach so a thin outline stays one symbol). */
@@ -312,7 +367,8 @@ export function readPlan(img, R = READ) {
   const building = cands[0] || null;
   if (building) checkDirs(cams, building, R);
   const parts = building ? partitions(lines, building, R) : { rooms: [], cuts: [] };
-  return { size: [img.width, img.height], crop, th, lines, cams, ignored, building, alts: cands.slice(1), parts };
+  const gaps = building ? outlineGaps(lines, building, R) : [];
+  return { size: [img.width, img.height], crop, th, lines, cams, ignored, building, alts: cands.slice(1), parts, gaps };
 }
 
 /**
@@ -332,5 +388,16 @@ export function toPlan(reading, sel, mpp, apronM) {
     else if (outM <= apronM) cams.push({ x: p.x, y: p.y, dir: c.dir, out: true, src: i });
     else far.push(i);
   });
-  return { W, H, rooms, cams, far, bg: { bx: -b.x0 * mpp, by: -b.y0 * mpp, wm: reading.size[0] * mpp } };
+  // phase 2: rack rows (sel.racks: [{o, k, a, b}] px) become obstacles; entrances (sel.ents: [{side, a, b}] px along
+  // the side) become openings on the outer wall, at least 1 m and at most 6 m wide (C.DOOR_MIN/MAX are applied by
+  // the planner's project parser)
+  const obst = (sel.racks || []).map(c => c.o === 'h'
+    ? { x1: (Math.max(c.a, b.x0) - b.x0) * mpp, y1: (c.k - b.y0) * mpp, x2: (Math.min(c.b, b.x1) - b.x0) * mpp, y2: (c.k - b.y0) * mpp, k: 'rack' }
+    : { x1: (c.k - b.x0) * mpp, y1: (Math.max(c.a, b.y0) - b.y0) * mpp, x2: (c.k - b.x0) * mpp, y2: (Math.min(c.b, b.y1) - b.y0) * mpp, k: 'rack' });
+  const openings = (sel.ents || []).map(e => {
+    const len = Math.min(6, Math.max(1, (e.b - e.a) * mpp)), mid = ((e.a + e.b) / 2);
+    if (e.side === 'n' || e.side === 's') return { o: 'h', x: (mid - b.x0) * mpp, y: e.side === 'n' ? 0 : H, len };
+    return { o: 'v', x: e.side === 'w' ? 0 : W, y: (mid - b.y0) * mpp, len };
+  });
+  return { W, H, rooms, cams, far, obst, openings, bg: { bx: -b.x0 * mpp, by: -b.y0 * mpp, wm: reading.size[0] * mpp } };
 }

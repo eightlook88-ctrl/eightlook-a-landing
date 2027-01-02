@@ -136,6 +136,7 @@
               <button type="button" id="zOut" data-i18n-aria="zoomOut" data-i18n-title="zoomOut">−</button>
               <button type="button" id="zFit" data-i18n-aria="zoomFit" data-i18n-title="zoomFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
               <button type="button" id="zRot" aria-pressed="false" data-i18n-aria="rotView" data-i18n-title="rotView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+              <button type="button" id="zIcon" data-icon="0" data-i18n-aria="iconSize" data-i18n-title="iconSize"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="3"/><circle cx="17" cy="12" r="5"/></svg></button>
               <button type="button" id="zBig" class="hide-m" aria-pressed="false" data-i18n-aria="bigView" data-i18n-title="bigView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg></button>
             </div>
           </div>
@@ -159,10 +160,21 @@
                 <label><input type="radio" name="tool" value="select"><span data-i18n="tool_select"></span></label>
                 <label><input type="radio" name="tool" value="room"><span data-i18n="tool_room"></span></label>
                 <label><input type="radio" name="tool" value="door"><span data-i18n="tool_door"></span></label>
+                <label><input type="radio" name="tool" value="rack"><span data-i18n="tool_rack"></span></label>
               </fieldset>
               <p class="help small" id="toolHelp"></p>
               <label class="lbl"><span data-i18n="roomName"></span><input id="inRoomName" type="text" maxlength="30" disabled></label>
               <label class="chk"><input type="checkbox" id="chkExcl" disabled><span data-i18n="exclChk"></span></label>
+              <label class="lbl"><span data-i18n="roomType"></span><select id="selRoomKey" disabled></select></label>
+              <div class="rackgen" id="rackGen" hidden>
+                <label class="lbl"><span data-i18n="aisleW"></span><input id="inAisle" type="number" min="1.5" max="10" step="0.5" value="3" inputmode="decimal"></label>
+                <div class="row"><button class="btn ghost sm" type="button" id="btnRacks" data-i18n="rackRows"></button><button class="btn ghost sm" type="button" id="btnNoRacks" data-i18n="rackClear"></button></div>
+                <p class="help small" data-i18n="rackHelp"></p>
+              </div>
+              <div class="obstbox" id="obstBox" hidden>
+                <b data-i18n="obstSel"></b>
+                <div class="row"><button class="btn ghost sm" type="button" id="btnObstType"></button><button class="btn ghost sm" type="button" id="btnObstDel" data-i18n="obstDel"></button></div>
+              </div>
               <div class="row">
                 <button class="btn ghost sm" type="button" id="btnDelRoom" data-i18n="delRoom" disabled></button>
                 <button class="btn ghost sm" type="button" id="btnClearRooms" data-i18n="clearRooms"></button>
@@ -207,6 +219,11 @@
                 <button class="btn pri sm" type="button" id="btnAddSug"></button>
                 <button class="btn ghost sm" type="button" id="btnImprove"></button>
               </div>
+            </div>
+            <div class="zones" id="zonesCard" hidden>
+              <p class="zones-t" id="zonesTitle"></p>
+              <ol class="zones-l" id="zonesList"></ol>
+              <p class="help small" id="zonesNote"></p>
             </div>
             <p class="help small hide-m" data-i18n="paletteHelp"></p>
             <div class="palette" id="palette" role="group" data-i18n-aria="paletteAria"></div>
@@ -285,6 +302,16 @@
           <div class="tscroll"><table class="tbl" id="eqTable"></table></div>
           <p class="help small" id="eqNotes"></p>
           <p class="help small" data-i18n="noPrices"></p>
+          <h3 data-i18n="accTitle"></h3>
+          <div class="tscroll"><table class="tbl" id="accTable"></table></div>
+          <p class="help small" id="accNotes"></p>
+        </div>
+        <div class="card wide2" id="camSchedCard">
+          <h3 data-i18n="schedTitle"></h3>
+          <p class="help small" id="schedSum"></p>
+          <div class="tscroll"><table class="tbl sched" id="schedTable"></table></div>
+          <div id="zonesRes"></div>
+          <div id="confirmRes"></div>
         </div>
         <div class="card">
           <details class="adv" id="advCalc">

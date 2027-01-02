@@ -126,3 +126,23 @@ Message: after a successful save only, `buildMessage({..., plan: {no, url}})` ad
 | `engine/project.js` | `bg.bx/by` (the image offset in metres) are kept when present. When absent, the project and drawing are unchanged. |
 
 Privacy: the image and pixels never leave the device. The saved-plan snapshot already drops `bg` (`plan-link.js`), and the WhatsApp message carries no image.
+
+## Smart plan, phase 2 (owner-approved 2027-01-02, local build and tests only)
+- `engine/obstacles.js`: `plan.obst = [{id,x1,y1,x2,y2,k:'rack'|'wall'}]` block the view (coverage, outdoor, autoplace)
+  but do not split rooms. `planWalls(plan)` = room walls + obstacles; with no obstacles it equals `walls()` exactly.
+  Saved only when non-empty (parseProject clamps, max 400, length >= 0.3 m). Cameras read from a client plan keep `from:'plan'`.
+- `engine/blind.js`: `blindZones(rc, plan)` groups uncovered grid runs into numbered zones, one per room (step 3 list,
+  results, print, view page). `engine/report.js`: `calcReport()` = camera schedule (place, source, direction arrow,
+  lens, cable run, >90 m flag) + accessories (connectors, patch cords, panels, conduit, boxes, brackets, UPS, cabinet U,
+  extenders). Tunables in `ACC` (outside constants.js, so CONSTANTS_VERSION is unchanged).
+- `engine/autoplace.js`: aisle-end candidates in rooms with rack rows; extra-camera allowance max(WEAK.maxExtra,
+  budget/3); per-room cap max(AUTO.maxPerRoom, area/150 m2) (rooms up to 1200 m2 unchanged); when the greedy run
+  leaves an entrance unseen, a second run first gives each unseen entrance its best candidate (`entranceFirst`).
+  Layouts whose entrances were already seen are untouched.
+- `engine/plan-read.js`: each inside line gets `kind` rack|wall (broken line = racks), `outlineGaps()` proposes
+  entrances, `suggestKeys()` proposes area types (racks -> store, thin -> corridor, biggest -> facility main floor).
+- Review (`import-ui.js`): tap a line to cycle wall / racks / off; entrances (proposed + "+ entrance" tap on the
+  outline) and area types are required confirmations; doors between areas (default on); drawn camera type; unsure
+  directions show the suggested direction dashed. Step 2: rack tool, rack-row generator per room, obstacle edit.
+  Symbol-size button (auto / small / large) in the zoom bar.
+- Tests (study folder, not in the repo): unit-p2.mjs, accept-p2.cjs (both real plans, desktop + phone).

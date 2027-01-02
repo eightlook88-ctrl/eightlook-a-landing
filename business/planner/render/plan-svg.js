@@ -132,6 +132,8 @@ export function planMarkup(x, o) {
     let g = '<g data-cam="' + c.id + '"' + quiet + (o.edit && U.pop === c.id ? ' class="pop" style="transform-origin:' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px"' : '') + '>';
     if (o.edit && !roomEdit) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * (coarse ? 2.4 : 2)) + '" fill="transparent"/>';
     if (isSel) g += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 1.6) + '" fill="none" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke"/>';
+    // 2027-01-02: a camera already drawn on the customer's plan (existing) wears a green ring; suggested ones do not
+    if (c.from === 'plan') g += '<circle data-existing="1" cx="' + cx + '" cy="' + cy + '" r="' + (r * 1.45) + '" fill="#fff" fill-opacity=".85" stroke="#1d8a3a" stroke-width="3.5" vector-effect="non-scaling-stroke"/>';
     if (c.fov < 360) g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * r * 1.9) + '" y2="' + (cy + Math.sin(a) * r * 1.9) + '" stroke="#111" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
     const dark = c.type === 'ptz', ou = c.out === true;
     if (ou) g += '<rect data-out="1" x="' + (cx - r) + '" y="' + (cy - r) + '" width="' + r * 2 + '" height="' + r * 2 + '" rx="' + (r * .35) + '" fill="#1F6FB2" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"' + (c.type === 'fisheye' ? ' stroke-dasharray="3 2"' : '') + '/>';

@@ -463,3 +463,11 @@ body.tool-rack #plan{cursor:crosshair}
 .pend-note{border:1.5px solid #E08600;background:#FFF6E8;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px;line-height:1.5;color:#5a3600;font-weight:600}
 body.plan-pending .covbar,body.plan-pending #roomStat{visibility:hidden}
 .tbl.areacov tr.low td:last-child{color:var(--bad);font-weight:800}
+/* 2027-01-02: which cameras were on the customer's plan and which are suggested */
+.cam-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 8px;font-size:13px;color:#333;align-items:center}
+.cam-legend>span{display:inline-flex;align-items:center;gap:6px}
+.cam-legend i{display:inline-block;width:14px;height:14px;border-radius:50%;background:#F48C2C;border:2px solid #111}
+.cam-legend i.lg-ex{box-shadow:0 0 0 3px #fff,0 0 0 6px #1d8a3a}
+.cam-legend i.lg-out{background:#1F6FB2;border-color:#fff;border-radius:3px;box-shadow:0 0 0 1px #1F6FB2}
+.cam-legend i.lg-rack{width:22px;height:8px;border-radius:2px;background:#8B5A2B;border:0}
+body:not([data-step="3"]) .cam-legend{display:none}

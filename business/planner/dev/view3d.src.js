@@ -9,7 +9,9 @@
  * motion = false under prefers-reduced-motion: no cone opening, no scan sweep, no camera fly-to.
  * A1 outdoor (2026-12-30): data.apron = depth (m) of the outdoor band, 0 when the plan has no outdoor camera; cams[i].out
  * marks an outdoor camera (blue cone and label; its vis is already cut at the band's outer edge). With apron 0 and no
- * outdoor camera the scene is built exactly as before. */
+ * outdoor camera the scene is built exactly as before.
+ * Racks (2027-01-02): data.racks = [[x1,y1,x2,y2]] rack rows (centre lines), drawn as storage racks (blue uprights,
+ * orange beams, shelves with goods, RACK_H high, RACK_D deep), not as walls. Absent or [] = scene as before. */
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, AmbientLight, Color, Fog,
   Group, Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, CylinderGeometry, ShapeGeometry, Shape, BufferGeometry,
@@ -213,6 +215,26 @@ export function mount(container, data) {
       const cap = new Mesh(new BoxGeometry(horiz ? len + T + 0.01 : T + 0.01, capH, horiz ? T + 0.01 : len + T + 0.01), capMat);
       cap.position.set((w[0] + w[2]) / 2, d.wallH + capH / 2, (w[1] + w[3]) / 2);
       world.add(cap);
+    }
+    // racks (2027-01-02): uprights + beams + shelves + goods along each rack row, lower than the walls
+    const RACK_H = 2.4, RACK_D = 1.0, rkU = new MeshStandardMaterial({ color: 0x2F669E, roughness: 0.5 }),
+      rkB = new MeshStandardMaterial({ color: 0xE07824, roughness: 0.55 }), rkS = new MeshStandardMaterial({ color: 0x9AA4B2, roughness: 0.7 }),
+      rkG = new MeshStandardMaterial({ color: 0xC49A6C, roughness: 0.9 });
+    for (const r of d.racks || []) {
+      const dx = r[2] - r[0], dz = r[3] - r[1], L = Math.hypot(dx, dz);
+      if (L < 0.3) continue;
+      const ux = dx / L, uz = dz / L, ang = -Math.atan2(dz, dx), cx = (r[0] + r[2]) / 2, cz = (r[1] + r[3]) / 2;
+      const put = (w, h, dp, t, y, q, m, sh) => {
+        const o = new Mesh(new BoxGeometry(w, h, dp), m);
+        o.position.set(cx + ux * t - uz * q, y, cz + uz * t + ux * q); o.rotation.y = ang; o.castShadow = sh; o.receiveShadow = true; world.add(o);
+      };
+      const n = Math.max(2, Math.ceil(L / 2.7) + 1);
+      for (let i = 0; i < n; i++) for (const q of [-RACK_D / 2, RACK_D / 2]) put(0.08, RACK_H, 0.08, -L / 2 + i * L / (n - 1), RACK_H / 2, q, rkU, true);
+      [0.12, 0.85, 1.6, 2.35].forEach((lv, li) => {
+        for (const q of [-RACK_D / 2, RACK_D / 2]) put(L, 0.1, 0.06, 0, lv, q, rkB, false);
+        put(L, 0.03, RACK_D, 0, lv + 0.05, 0, rkS, false);
+        if (li < 3) put(Math.max(0.2, L - 0.3), 0.5, RACK_D - 0.2, 0, lv + 0.32, 0, rkG, true);
+      });
     }
     // coverage: lit floor patch + translucent cone + bright outline; cones open from the camera, then a scan sweeps
     const covMat = new MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.34, depthWrite: false, side: DoubleSide, toneMapped: false });

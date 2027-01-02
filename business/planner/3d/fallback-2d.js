@@ -51,8 +51,14 @@ export function mount(container, data) {
         g.beginPath(); g.moveTo(apex[0], apex[1]); g.lineTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.closePath(); g.fill();
       }
     }
-    d.walls.map(w => { const a = Q(w[0], w[1], 0), b = Q(w[2], w[3], 0); return { w, z: (a[2] + b[2]) / 2 }; }).sort((p, q) => p.z - q.z).forEach(o => {
+    // racks (2027-01-02) are lower (2.4 m) and drawn in rack colours; walls as before
+    d.walls.map(w => ({ w, h: d.wallH })).concat((d.racks || []).map(w => ({ w, h: 2.4, rk: 1 }))).map(o => { const a = Q(o.w[0], o.w[1], 0), b = Q(o.w[2], o.w[3], 0); o.z = (a[2] + b[2]) / 2; return o; }).sort((p, q) => p.z - q.z).forEach(o => {
       const w = o.w;
+      if (o.rk) {
+        poly([Q(w[0], w[1], 0), Q(w[2], w[3], 0), Q(w[2], w[3], o.h), Q(w[0], w[1], o.h)], 'rgba(196,154,108,.35)', 'rgba(224,120,36,.9)', 1.2);
+        for (const lv of [0.85, 1.6]) { const p1 = Q(w[0], w[1], lv), p2 = Q(w[2], w[3], lv); g.strokeStyle = 'rgba(224,120,36,.9)'; g.lineWidth = 1; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke(); }
+        return;
+      }
       poly([Q(w[0], w[1], 0), Q(w[2], w[3], 0), Q(w[2], w[3], d.wallH), Q(w[0], w[1], d.wallH)], 'rgba(255,255,255,.08)', 'rgba(255,255,255,.3)', 1);
       const t1 = Q(w[0], w[1], d.wallH), t2 = Q(w[2], w[3], d.wallH);
       g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(t1[0], t1[1]); g.lineTo(t2[0], t2[1]); g.stroke();

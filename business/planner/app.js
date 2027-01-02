@@ -362,6 +362,7 @@ function staticPlan(widthPx, p) { return staticPlanOf(planCtx(), widthPx, p); }
 let rafId = 0;
 function scheduleRender() { if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; renderWork(); }); }
 function renderWork() {
+  { const lg = $('camLegend'); if (lg) lg.hidden = !P.cams.some(c => c.from === 'plan'); }   // 2027-01-02: existing vs suggested
   const rc = cov();
   if (U.step === 2 || U.step === 3) drawPlan();
   const pct = Math.round(rc.cov * 100);
@@ -1269,10 +1270,16 @@ let v3 = null, v3loading = null;
 function hasWebGL() {
   try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (e) { return false; }
 }
+function sceneWalls(rc) {
+  const ob = P.plan.obst || [], n0 = rc.walls.length - ob.length;
+  return ob.length ? rc.walls.filter((w, i) => i < n0 || ob[i - n0].k !== 'rack') : rc.walls;
+}
+function sceneRacks() { return (P.plan.obst || []).filter(o => o.k === 'rack').map(o => [o.x1, o.y1, o.x2, o.y2]); }
 function sceneData() {
   const rc = cov();
   return {
-    W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms.map(r => ({ ...r, priv: isExcluded(r, C) })), privLabel: t('exclLabel'), walls: rc.walls, openings: P.plan.openings,
+    // 2027-01-02: rack rows go to the 3D view as racks (rc.walls ends with the obstacles, in plan.obst order)
+    W: P.plan.W, H: P.plan.H, rooms: P.plan.rooms.map(r => ({ ...r, priv: isExcluded(r, C) })), privLabel: t('exclLabel'), walls: sceneWalls(rc), racks: sceneRacks(), openings: P.plan.openings,
     cams: P.cams.map((c, i) => ({ ...c, n: i + 1, vis: isOut(c) ? clipToApron(rc.vis[c.id], c, P.plan.W, P.plan.H, C) : rc.vis[c.id] })), blind: rc.blind, nvr: P.nvr,
     wallH: C.WALL_H_M, camH: C.CAMERA_MOUNT_H_M, lang: U.lang, dir: I18N[U.lang].dir, motion: !mqReduce.matches,
     apron: hasOut(P.cams) ? C.OUTDOOR.apronM : 0                          // A1: ground band around the building
@@ -1772,5 +1779,5 @@ if (PLANS) window.__planner.plans = () => PLANS.debug();
 if (EDIT) window.__planner.edit = () => EDIT.debug();
 window.__planner.outdoor = () => ocov();
 // 2027-01-02: what the 3D view is built from, and the upload state (read-only, no image data)
-window.__planner.scene = () => { const d = sceneData(); return { W: d.W, H: d.H, rooms: d.rooms.length, walls: d.walls.length, openings: d.openings.length, cams: d.cams.length }; };
+window.__planner.scene = () => { const d = sceneData(); return { W: d.W, H: d.H, rooms: d.rooms.length, walls: d.walls.length, racks: d.racks.length, openings: d.openings.length, cams: d.cams.length }; };
 window.__planner.upload = () => ({ mode: uploadMode(), pending: pendingRead() });

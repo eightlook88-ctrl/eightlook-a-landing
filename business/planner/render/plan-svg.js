@@ -10,7 +10,9 @@ import { rad, isExcluded } from '../engine/geometry.js';
 import { doriDist } from '../engine/optics.js';
 import { hasOut, clipToApron } from '../engine/outdoor.js';
 
-export const S = 20;                    // SVG units per metre
+export const S = 20;
+// 2027-01-02: devices the customer drags onto the plan (markers): colour, label, width in heights
+const DEV_STYLE = { sw: { bg: '#1f5fbf', tx: 'SW', w: 2.2 }, rack: { bg: '#3a3f47', tx: 'RACK', w: 3 }, ups: { bg: '#1d7a3a', tx: 'UPS', w: 2.6 }, ext: { bg: '#6b3fc4', tx: 'PoE', w: 2.6 } };                    // SVG units per metre
 const fmt = (n, d) => { let v = Number(n); if (!Number.isFinite(v)) v = 0; return v.toLocaleString('en-US', { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pathOf = p => 'M' + p.map(q => (q[0] * S).toFixed(1) + ' ' + (q[1] * S).toFixed(1)).join('L') + 'Z';
@@ -130,6 +132,24 @@ export function planMarkup(x, o) {
     (o.edit && !roomEdit ? '<circle r="' + (24 * k) + '" fill="transparent"/>' : '') +
     '<rect x="' + (-ns * 1.3) + '" y="' + (-ns * .75) + '" width="' + (ns * 2.6) + '" height="' + (ns * 1.5) + '" rx="' + (3 * k) + '" fill="#111" stroke="#F48C2C" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
     '<text y="' + (ns * .05) + '" font-size="' + (ns * .72).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#FFA24D" font-weight="800" font-family="Segoe UI,Arial,sans-serif">NVR</text></g>');
+  // 2027-01-02 (owner): devices dragged from the step-3 side list; markers only (no figure depends on them)
+  const devOut = [];
+  (P.devs || []).forEach(d => {
+    const st = DEV_STYLE[d.k] || DEV_STYLE.sw, h = 13 * k, w = h * st.w, cx = d.x * S, cy = d.y * S, isSel = o.edit && U.selDev === d.id;
+    let g = '<g data-dev="' + esc(d.id) + '" data-dev-k="' + d.k + '"' + quiet + ' transform="translate(' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ')">';
+    if (o.edit && !roomEdit) g += '<circle r="' + (h * (coarse ? 2.2 : 1.8)).toFixed(1) + '" fill="transparent"/>';
+    if (isSel) g += '<rect x="' + (-w / 2 - 4 * k).toFixed(1) + '" y="' + (-h * .75 - 4 * k).toFixed(1) + '" width="' + (w + 8 * k).toFixed(1) + '" height="' + (h * 1.5 + 8 * k).toFixed(1) + '" rx="' + (5 * k) + '" fill="none" stroke="#111" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>';
+    g += '<rect x="' + (-w / 2).toFixed(1) + '" y="' + (-h * .75).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (h * 1.5).toFixed(1) + '" rx="' + (3 * k) + '" fill="' + st.bg + '" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
+      '<text y="' + (h * .05).toFixed(1) + '" font-size="' + (h * .68).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-weight="800" font-family="Segoe UI,Arial,sans-serif">' + st.tx + '</text>';
+    g += '<title>' + esc(t('dev_' + d.k)) + '</title></g>';
+    if (isSel && !roomEdit) {
+      const bx = w / 2 + 6 * k, by = -h * .75 - 6 * k, br = (coarse ? 13 : 10) * k;
+      g += '<g data-dev-del="' + esc(d.id) + '" transform="translate(' + (cx + bx).toFixed(1) + ' ' + (cy + by).toFixed(1) + ')" style="cursor:pointer"><title>' + esc(t('devDel')) + '</title>' +
+        '<circle r="' + br.toFixed(1) + '" fill="#b42318" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
+        '<path d="M' + (-br * .4).toFixed(1) + ' ' + (-br * .4).toFixed(1) + 'L' + (br * .4).toFixed(1) + ' ' + (br * .4).toFixed(1) + 'M' + (br * .4).toFixed(1) + ' ' + (-br * .4).toFixed(1) + 'L' + (-br * .4).toFixed(1) + ' ' + (br * .4).toFixed(1) + '" stroke="#fff" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>';
+    }
+    devOut.push(g);
+  });
   // cameras
   P.cams.forEach((c, i) => {
     const r = 11 * k, cx = c.x * S, cy = c.y * S, isSel = o.edit && U.sel === c.id, a = rad(c.dir);
@@ -145,6 +165,7 @@ export function planMarkup(x, o) {
     g += '<text x="' + cx + '" y="' + (cy + r * .06) + '" font-size="' + (r * 1.05).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="' + (ou ? '#fff' : dark ? '#FFA24D' : '#111') + '" font-weight="800" font-family="Segoe UI,Arial,sans-serif" pointer-events="none">' + (i + 1) + '</text></g>';
     out.push(g);
   });
+  out.push(devOut.join(''));
   // handles for the selected camera
   if (o.edit && U.step === 3 && U.sel) {
     const c = camById(U.sel);

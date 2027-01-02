@@ -12,7 +12,7 @@ import { makeTemplate, suggestCount, FACILITIES, defaultNvr, nvrInPrivacy, autoD
 import { blindZones } from './engine/blind.js';
 import { calcReport } from './engine/report.js';
 import { autoPlace, coverageAdvice, buildModel } from './engine/autoplace.js';
-import { newProject, parseProject, serializeProject, wrapState, unwrapState, STATE_KEY } from './engine/project.js';
+import { newProject, parseProject, serializeProject, wrapState, unwrapState, STATE_KEY, DEV_KINDS } from './engine/project.js';
 import { buildMessage, SECTOR_AR } from './engine/message.js';
 import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render/plan-svg.js';
 import { createPlans } from './plans.js';
@@ -114,7 +114,7 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.getAttribute('data-i18n')); });
   document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
   document.querySelectorAll('[data-i18n-title]').forEach(el => { el.setAttribute('title', t(el.getAttribute('data-i18n-title'))); });
-  buildFacs(); buildPalette(); buildTypeSel(); buildResSel();
+  buildFacs(); buildPalette(); buildDevPalette(); buildTypeSel(); buildResSel();
   updateStep1(); updateToolHelp(); updatePending(); updateSheet(); updateGrip();
   if (pendingResume && !$('resume').hidden) offerResume(pendingResume);
   if (PLANS) PLANS.texts();                                  // A1: the honest privacy notice (the plan is saved at step 6)
@@ -207,6 +207,7 @@ function commit() {
 function applySnap(sn) {
   P = JSON.parse(sn.s); P.plan.bg = sn.bg; lastSnap = sn;
   if (U.sel && !camById(U.sel)) U.sel = null;
+  if (U.selDev && !devById(U.selDev)) U.selDev = null;
   if (U.selRoom && !roomById(U.selRoom)) U.selRoom = null;
   if (U.selObst && !obstById(U.selObst)) { U.selObst = null; $('obstBox').hidden = true; }
   dirty = true; save();
@@ -298,7 +299,13 @@ const ICONS = {
   bullet: '<rect x="3" y="7" width="13" height="7" rx="2"/><path d="M16 9l5-1.5v6L16 12M8 14v3H5v3"/>',
   ptz: '<path d="M8 4h8M12 4v3"/><circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="2.4"/>',
   fisheye: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>',
-  out: '<path d="M2 21h20M4 21V12l6-4 6 4v9"/><path d="M14 6.5h5.5l2-1.2v3.4l-2-1.2M16 6.5V4.5"/>'
+  out: '<path d="M2 21h20M4 21V12l6-4 6 4v9"/><path d="M14 6.5h5.5l2-1.2v3.4l-2-1.2M16 6.5V4.5"/>',
+  // 2027-01-02: the six devices of the step-3 side list
+  dv_nvr: '<rect x="3" y="8" width="18" height="8" rx="1.5"/><path d="M6 12h2M10 12h2"/><circle cx="17" cy="12" r="1"/>',
+  dv_sw: '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M5.5 11v2M8.5 11v2M11.5 11v2M14.5 11v2M17.5 11v2"/>',
+  dv_rack: '<rect x="5" y="2.5" width="14" height="19" rx="1.5"/><path d="M8 7h8M8 11h8M8 15h8M8 18.5h2"/>',
+  dv_ups: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="m12.8 7-2.6 5h3.6l-2.6 5"/>',
+  dv_ext: '<rect x="4" y="8" width="16" height="8" rx="2"/><path d="M1 12h3M20 12h3M9 11v2M15 11v2"/>'
 };
 const icon = n => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>';
 
@@ -455,15 +462,23 @@ svg.addEventListener('pointerdown', e => {
   }
   if (ptrs.size > 2) return;
   const p = toSvg(e.clientX, e.clientY);
-  const tgt = e.target && e.target.closest ? e.target.closest('[data-h],[data-rh],[data-cam],[data-nvr],[data-obst],[data-room]') : null;
+  const tgt = e.target && e.target.closest ? e.target.closest('[data-h],[data-rh],[data-dev-del],[data-dev],[data-cam],[data-nvr],[data-obst],[data-room]') : null;
   if (U.step === 3 && U.pending) {
     addCam(U.pending, p.x, p.y); U.pending = null; updatePending(); buildPalette(); drag = null; return;
+  }
+  if (U.step === 3 && U.pendingDev) {
+    const k = U.pendingDev; U.pendingDev = null; placeDev(k, p.x, p.y); updatePending(); buildDevPalette(); drag = null; return;
+  }
+  if (U.step === 3 && tgt && tgt.hasAttribute('data-dev-del')) { deleteDev(tgt.getAttribute('data-dev-del')); drag = null; return; }
+  if (U.step === 3 && tgt && tgt.hasAttribute('data-dev')) {
+    const d = devById(tgt.getAttribute('data-dev'));
+    if (d) { selectDev(d.id); drag = { kind: 'dev', id: d.id, ox: p.x - d.x, oy: p.y - d.y, moved: false, sx: e.clientX, sy: e.clientY }; return; }
   }
   if (U.step === 3 && tgt) {
     if (tgt.hasAttribute('data-h')) { drag = { kind: tgt.getAttribute('data-h') }; return; }
     if (tgt.hasAttribute('data-cam')) {
       const id = tgt.getAttribute('data-cam'), c = camById(id);
-      selectCam(id);
+      U.selDev = null; selectCam(id);
       drag = { kind: 'cam', id, ox: p.x - c.x, oy: p.y - c.y, moved: false, sx: e.clientX, sy: e.clientY, x0: c.x, y0: c.y };
       return;
     }
@@ -550,6 +565,12 @@ svg.addEventListener('pointermove', e => {
     case 'nvr':
       P.nvr = { x: clamp(p.x, 0, P.plan.W), y: clamp(p.y, 0, P.plan.H) }; scheduleRender();
       break;
+    case 'dev': {
+      const d = devById(drag.id); if (!d) break;
+      if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 4) break;
+      drag.moved = true; d.x = +clamp(p.x - drag.ox, 0, P.plan.W).toFixed(2); d.y = +clamp(p.y - drag.oy, 0, P.plan.H).toFixed(2); scheduleRender();
+      break;
+    }
     case 'draw':
       drag.x1 = clamp(snapTo(p.x, C.SNAP_M), 0, P.plan.W); drag.y1 = clamp(snapTo(p.y, C.SNAP_M), 0, P.plan.H); scheduleRender();
       break;
@@ -592,8 +613,9 @@ function endPointer(e) {
   if (d.kind === 'pan' && !d.moved) {
     if (d.door) toggleDoor(d.px, d.py);
     else if (U.step === 2) { const r = roomAt(P.plan.rooms, d.px, d.py); selectObst(null); selectRoom(r ? r.id : null); }
-    if (U.step === 3) selectCam(null);
+    if (U.step === 3) { selectCam(null); U.selDev = null; }
   }
+  if (d.kind === 'dev') { if (d.moved) { P.state.userEdited = true; changed(); } scheduleRender(); return; }
   if (d.kind === 'cam' && !d.moved) { scheduleRender(); return; }
   if (d.kind === 'cam') {                                  // a camera cannot be dropped in an excluded room
     const c = camById(d.id), r = c && !isOut(c) && roomAt(P.plan.rooms, c.x, c.y);
@@ -898,7 +920,7 @@ document.addEventListener('pointermove', e => {
   if (!pd) return;
   if (!pd.drag && Math.hypot(e.clientX - pd.x, e.clientY - pd.y) > 10) {
     pd.drag = true;
-    ghost = document.createElement('div'); ghost.className = 'ghost-cam'; ghost.innerHTML = icon(pd.type);
+    ghost = document.createElement('div'); ghost.className = 'ghost-cam' + (pd.dev ? ' ghost-dev' : ''); ghost.innerHTML = pd.dev ? devIcon(pd.dev) : icon(pd.type);
     document.body.appendChild(ghost);
     document.body.classList.remove('sheet-open'); updateGrip();
   }
@@ -909,9 +931,9 @@ document.addEventListener('pointerup', e => {
   if (pd.drag) {
     suppressClick = true; setTimeout(() => { suppressClick = false; }, 60);
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (el && (el === svg || svg.contains(el))) { const p = toSvg(e.clientX, e.clientY); addCam(pd.type, p.x, p.y); }
+    if (el && (el === svg || svg.contains(el))) { const p = toSvg(e.clientX, e.clientY); if (pd.dev) placeDev(pd.dev, p.x, p.y); else addCam(pd.type, p.x, p.y); }
     if (ghost) ghost.remove();
-    ghost = null; U.pending = null; updatePending(); buildPalette();
+    ghost = null; U.pending = null; U.pendingDev = null; updatePending(); buildPalette(); buildDevPalette();
   }
   pd = null;
 });
@@ -926,14 +948,68 @@ $('palette').addEventListener('click', e => {
     addCam(type, r ? r.x + r.w * (0.3 + 0.4 * (nth % 2)) : P.plan.W / 2, r ? r.y + r.h * (0.3 + 0.4 * (nth > 1 ? 1 : 0)) : P.plan.H / 2);
     return;
   }
-  U.pending = U.pending === type ? null : type;
-  updatePending(); buildPalette(); scheduleRender();
+  U.pending = U.pending === type ? null : type; U.pendingDev = null;
+  updatePending(); buildPalette(); buildDevPalette(); scheduleRender();
   if (U.pending && mqMobile.matches) { document.body.classList.remove('sheet-open'); updateGrip(); }
   const nb = $('palette').querySelector('[data-type="' + type + '"]'); if (nb) nb.focus();
 });
 function updatePending() {
-  $('pending').textContent = U.pending ? t('pendingPlace', { t: t('cam_' + U.pending) }) : '';
-  document.body.classList.toggle('placing', !!U.pending);
+  $('pending').textContent = U.pending ? t('pendingPlace', { t: t('cam_' + U.pending) }) : U.pendingDev ? t('pendingPlace', { t: t('dev_' + U.pendingDev) }) : '';
+  document.body.classList.toggle('placing', !!(U.pending || U.pendingDev));
+}
+
+/* 2027-01-02 (owner): six devices in the step-3 side list (camera, NVR, switch, rack, UPS, PoE extender). Drag one onto
+ * the plan, or tap it then tap the plan, or press it with the keyboard (largest room). A camera is a normal camera (the
+ * first camera type) and the NVR moves the one recorder, exactly as dragging them on the plan does. Switch / rack / UPS /
+ * extender are markers kept in P.devs: they can be moved and deleted, are saved and undone with the project, and no
+ * figure (coverage, storage, list, network, report numbers, WhatsApp, CRM) depends on them. */
+const DEV_ORDER = ['cam', 'nvr', 'sw', 'rack', 'ups', 'ext'];
+const devIcon = k => icon(k === 'cam' ? C.CAMERA_TYPE_ORDER[0] : 'dv_' + k);
+const devById = id => (P.devs || []).find(d => d.id === id) || null;
+function buildDevPalette() {
+  const el = $('devPalette'); if (!el) return;
+  el.innerHTML = DEV_ORDER.map(k => '<button type="button" class="dpal" data-dev="' + k + '" aria-pressed="' + (U.pendingDev === k) + '" title="' + esc(t('devh_' + k)) + '">' + devIcon(k) + '<b>' + esc(t('dev_' + k)) + '</b></button>').join('');
+}
+function selectDev(id) { U.selDev = id || null; if (id) selectCam(null); scheduleRender(); }
+function placeNvr(x, y) {
+  const x0 = P.nvr.x, y0 = P.nvr.y;
+  P.nvr = { x: clamp(x, 0, P.plan.W), y: clamp(y, 0, P.plan.H) };
+  if (nvrInPrivacy(P.plan, P.nvr, C)) { P.nvr = { x: x0, y: y0 }; dirty = true; toast(t('exclNoNvr')); scheduleRender(); return; }
+  if (P.nvr.x !== x0 || P.nvr.y !== y0) { P.net = netOk(); P.net.dev = devPlaces(netOf()); }   // same as dragging the recorder
+  P.state.userEdited = true; changed(); announce(t('devPlaced', { t: t('dev_nvr') })); scheduleRender();
+}
+function placeDev(k, x, y) {
+  if (k === 'cam') return addCam(C.CAMERA_TYPE_ORDER[0], x, y);
+  if (k === 'nvr') return placeNvr(x, y);
+  if (!DEV_KINDS.includes(k)) return null;
+  const d = { id: nextId('e'), k, x: +clamp(x, 0, P.plan.W).toFixed(2), y: +clamp(y, 0, P.plan.H).toFixed(2) };
+  P.devs = (P.devs || []).concat([d]); P.state.userEdited = true; changed();
+  selectDev(d.id); announce(t('devPlaced', { t: t('dev_' + k) }));
+  return d;
+}
+function deleteDev(id) {
+  if (!devById(id)) return;
+  P.devs = P.devs.filter(d => d.id !== id); if (!P.devs.length) delete P.devs;
+  U.selDev = null; changed(); announce(t('devDeleted')); scheduleRender();
+}
+function keyPlace(k) {                                     // keyboard: the largest room, spread a little
+  const r = P.plan.rooms.filter(x => !isExcluded(x, C)).sort((a, c) => c.w * c.h - a.w * a.h)[0], n = ((P.devs || []).length + P.cams.length) % 4;
+  placeDev(k, r ? r.x + r.w * (0.3 + 0.4 * (n % 2)) : P.plan.W / 2, r ? r.y + r.h * (0.3 + 0.4 * (n > 1 ? 1 : 0)) : P.plan.H / 2);
+}
+if ($('devPalette')) {
+  $('devPalette').addEventListener('pointerdown', e => {
+    const b = e.target.closest('.dpal'); if (!b) return;
+    pd = { dev: b.getAttribute('data-dev'), x: e.clientX, y: e.clientY, drag: false };
+  });
+  $('devPalette').addEventListener('click', e => {
+    const b = e.target.closest('.dpal'); if (!b || suppressClick) return;
+    const k = b.getAttribute('data-dev');
+    if (e.detail === 0) { keyPlace(k); return; }
+    U.pending = null; U.pendingDev = U.pendingDev === k ? null : k;
+    updatePending(); buildPalette(); buildDevPalette(); scheduleRender();
+    if (U.pendingDev && mqMobile.matches) { document.body.classList.remove('sheet-open'); updateGrip(); }
+    const nb = $('devPalette').querySelector('[data-dev="' + k + '"]'); if (nb) nb.focus();
+  });
 }
 
 // selected-camera panel
@@ -1807,7 +1883,7 @@ function go(n) {
   if (n >= 3 && !P.cams.length && !P.state.autoDone) runAuto(true);    // smart default: cameras placed for you
   if (n === 3 && U.step !== 3) sweepCones();
   U.step = n;
-  if (n !== 3) { U.pending = null; updatePending(); }
+  if (n !== 3) { U.pending = null; U.pendingDev = null; U.selDev = null; updatePending(); buildDevPalette(); }
   if (n !== 3) U.sel = null;
   document.body.classList.remove('sheet-open'); updateGrip();
   save();
@@ -1865,6 +1941,8 @@ document.addEventListener('keydown', e => {
   if (U.step === 2 && U.selObst && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); $('btnObstDel').click(); return; }
   if (U.step === 2 && U.selRoom && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); $('btnDelRoom').click(); return; }
   if (U.step === 2 && U.selRoom && e.key === 'Escape') { selectRoom(null); return; }
+  if (U.step === 3 && U.selDev && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); deleteDev(U.selDev); return; }
+  if (U.step === 3 && U.selDev && e.key === 'Escape') { selectDev(null); return; }
   if (U.step !== 3 || !U.sel) return;
   const c = camById(U.sel); if (!c) return;
   if (e.key === '[' || e.key === ']') { c.dir = normDeg(c.dir + (e.key === ']' ? 15 : -15)); changed(); scheduleRender(); }
@@ -1889,7 +1967,7 @@ if (savedLocal) offerResume(savedLocal);
 
 // A1 completion: the review mode loads the latest version from the CRM link (edit.js); nothing customer-side is touched
 function loadReview(p, ui) {
-  P = p; U.sel = null; U.selRoom = null; U.view = null; U.pending = null; dirty = true;
+  P = p; U.sel = null; U.selRoom = null; U.view = null; U.pending = null; U.pendingDev = null; U.selDev = null; dirty = true;
   if (ui) { U.tab = ['tpl', 'draw', 'up'].includes(ui.tab) ? ui.tab : U.tab; U.blind = ui.blind !== false; U.icon = [0, 1, 2].includes(ui.icon) ? ui.icon : 0; }
   resetHistory(); syncInputs(); buildFacs(); updateStep1(); syncSector(); setTab(U.tab);
   go(ui && ui.step >= 1 && ui.step <= STEPS ? ui.step : (P.plan.rooms.length ? 3 : 2));

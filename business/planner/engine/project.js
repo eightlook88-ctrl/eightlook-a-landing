@@ -50,6 +50,9 @@ const MIGRATIONS = {
 };
 
 /** Validate and normalise any object into a current-version project (older versions are migrated). Throws Error('schema'|'newer'|'invalid'). */
+/** Kinds of the devices the customer can drag onto the plan (besides cameras and the recorder). */
+export const DEV_KINDS = ['sw', 'rack', 'ups', 'ext'];
+
 export function parseProject(obj, C) {
   if (!obj || typeof obj !== 'object' || obj.schema !== PROJECT_SCHEMA) throw new Error('schema');
   let p = obj;
@@ -142,10 +145,18 @@ export function parseProject(obj, C) {
       .map(d => ({ k: d.k, x: num(d.x, 0, W, 0), y: num(d.y, 0, H, 0),
         cams: (Array.isArray(d.cams) ? d.cams : []).filter(id => typeof id === 'string' && /^[a-z]\d{1,7}$/.test(id)).slice(0, 60) }));
   }
+  // 2027-01-02 (owner): devices the customer dragged onto the plan from the step-3 side list (switch, rack, UPS, PoE
+  // extender). Markers only: no figure depends on them. Absent when none, so other projects stay byte-identical.
+  if (Array.isArray(p.devs)) {
+    const devs = p.devs.slice(0, 80).filter(d => d && DEV_KINDS.includes(d.k))
+      .map(d => ({ id: takeId(d.id, 'e'), k: d.k, x: num(d.x, -3, W + 3, W / 2), y: num(d.y, -3, H + 3, H / 2) }));
+    if (devs.length) out.devs = devs;
+  }
   const stt = p.state || {};
   out.state = { userEdited: !!stt.userEdited, autoDone: !!stt.autoDone, nextId: Math.max(Math.round(num(stt.nextId, 1, 1e7, 1)), maxId + 1) };
   // replace any rejected/duplicate ids with fresh ones
   const fix = (arr, prefix) => arr.forEach(x => { if (x.id.endsWith('?')) x.id = prefix + (out.state.nextId++); });
+  if (out.devs) fix(out.devs, 'e');
   fix(out.plan.rooms, 'r'); fix(out.plan.openings, 'd'); fix(out.cams, 'c'); if (out.plan.obst) fix(out.plan.obst, 'o');
   out.constantsVersion = typeof p.constantsVersion === 'string' ? p.constantsVersion.slice(0, 40) : C.CONSTANTS_VERSION;
   return out;

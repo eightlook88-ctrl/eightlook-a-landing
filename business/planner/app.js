@@ -16,7 +16,7 @@ import { newProject, parseProject, serializeProject, wrapState, unwrapState, STA
 import { buildMessage, SECTOR_AR } from './engine/message.js';
 import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render/plan-svg.js';
 import { createPlans } from './plans.js';
-import { buildNetwork, applyNetwork, devPlaces } from './engine/network.js';
+import { buildNetwork, applyNetwork, devPlaces, netOpts } from './engine/network.js';
 import { snapshotOf, resultsOf, planTitle } from './engine/plan-link.js';
 import { autoplaceOutdoor, computeOutdoorCoverage, clampToApron, clipToApron, outwardDir, isOut, hasOut } from './engine/outdoor.js';
 
@@ -600,7 +600,7 @@ function endPointer(e) {
     if (r && isExcluded(r, C)) { c.x = d.x0; c.y = d.y0; dirty = true; toast(t('exclNoCam')); }
   }
   if (d.kind === 'nvr' && nvrInPrivacy(P.plan, P.nvr, C)) { P.nvr = { x: d.x0, y: d.y0 }; dirty = true; toast(t('exclNoNvr')); }   // v4
-  if (d.kind === 'nvr' && (P.nvr.x !== d.x0 || P.nvr.y !== d.y0)) { P.net = { ok: true }; P.net.dev = devPlaces(netOf()); }   // N1: placed by hand = confirmed
+  if (d.kind === 'nvr' && (P.nvr.x !== d.x0 || P.nvr.y !== d.y0)) { P.net = netOk(); P.net.dev = devPlaces(netOf()); }   // N1: placed by hand = confirmed
   if (['cam', 'dir', 'fov', 'range', 'nvr'].includes(d.kind)) { P.state.userEdited = true; changed(); if (d.kind !== 'nvr') announceCoverage(); }
   if (d.kind === 'pan') save();
   scheduleRender();
@@ -1011,6 +1011,14 @@ $('netCard').addEventListener('click', e => {
   else if (a.dataset.net === 'redo') netRedo();
   else if (a.dataset.net === 'move') { U.net = true; $('chkNet').checked = true; go(3); toast(t('netRackMoveHelp')); }
 });
+$('netCard').addEventListener('change', e => {
+  const a = e.target.closest('[data-net-opt]'); if (!a) return;
+  const k = a.dataset.netOpt;
+  if (k === 'raid') netSetOpt('raid', Number(a.value) || 0);
+  else if (k === 'edgeUps') netSetOpt('edgeUps', a.checked);
+  else if (k === 'poeEff') { const v = Number(a.value); netSetOpt('poeEff', v >= 50 && v <= 100 ? v / 100 : null); }
+  else if (k === 'upsPf') { const v = Number(a.value); netSetOpt('upsPf', v >= 0.5 && v <= 1 ? v : null); }
+});
 
 /* ------------------------------------------------------------------ mobile tool sheet */
 function updateGrip() {
@@ -1348,10 +1356,13 @@ function eqRows(b) {
     switch (r.item) {
       case 'cam': return [t('eq_cam', { t: t('cam_' + r.type) }), r.qty, t('camSpec', { r: r.res, f: r.fovMin === r.fovMax ? r.fovMin : r.fovMin + '–' + r.fovMax })];
       case 'nvr': return [t('eq_nvr'), r.qty, t('nvrSpec', { c: r.ch, b: r.bays })];
-      case 'hdd': return [t('eq_hdd'), r.qty, t('hddSpec', { s: r.sizeTb }) + (r.overflow ? ' · ' + t('hddOverflow') : '')];
+      case 'hdd': return [t('eq_hdd'), r.qty, t('hddSpec', { s: r.sizeTb }) + (r.raid ? ' · ' + t('hddRaidSpec', { r: r.raid, u: fmt(r.usableTb) }) : '') + (r.overflow ? ' · ' + t('hddOverflow') : '')];
       case 'poe': return [t(r.role === 'edge' ? 'eq_poeEdge' : r.role === 'floor' ? 'eq_poeFloor' : 'eq_poe'), r.qty, t('poeSpec', { p: r.ports, w: r.budgetW })];
       case 'ext': return [t('eq_ext'), r.qty, t('extSpec')];
       case 'edgeBox': return [t('eq_edgeBox'), r.qty, t('edgeBoxSpec', { u: r.u })];
+      case 'edgeBoxOut': return [t('eq_edgeBoxOut'), r.qty, t('edgeBoxOutSpec', { u: r.u })];
+      case 'extBoxOut': return [t('eq_extBoxOut'), r.qty, t('extBoxOutSpec')];
+      case 'edgeUps': return [t('eq_edgeUps'), r.qty, t('edgeUpsSpec', { va: r.va })];
       case 'fiber': return [t('eq_fiber'), r.qty, r.meters === null ? t('fiberSpecNoM') : t('fiberSpec', { m: fmt(r.meters) })];
       case 'cable': return [t('eq_cable'), r.meters === null ? '—' : r.qty, r.meters === null ? t('cableSpecNoCal') : t('cableSpec', { m: fmt(r.meters), b: r.qty, x: r.boxM })];
       case 'rack': return [t('eq_rack'), r.qty, r.units ? t('rackSpecNet', { u: r.units, va: r.va }) : t('rackSpec')];
@@ -1494,6 +1505,13 @@ function paintNet(b) {
   else h.push('<p class="help small" data-net-rack-ok="1">' + esc(t(N.rack.src === 'room' ? 'netRackRoom' : 'netRackUser')) + (P.net && P.net.dev ? ' <button class="btn ghost sm" type="button" data-net="redo">' + esc(t('netRedo')) + '</button>' : '') + '</p>');
   const sum = netSumList(b);
   h.push('<ul class="net-sum" id="netSum">' + sum.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>');
+  // options: storage protection (RAID) and a small UPS per edge switch for everyone; the manufacturer's figures for the team
+  const O = netOpts(P), hasSw = N.nodes.some(n => n.kind === 'sw');
+  h.push('<div class="net-opts" id="netOpts"><label>' + esc(t('netOptRaid')) + ' <select data-net-opt="raid">' + [0, 5, 6].map(v => '<option value="' + v + '"' + (O.raid === v ? ' selected' : '') + '>' + esc(t('netRaidOpt' + v)) + '</option>').join('') + '</select></label>' +
+    (hasSw ? '<label class="chk"><input type="checkbox" data-net-opt="edgeUps"' + (O.edgeUps ? ' checked' : '') + '> ' + esc(t('netOptEdgeUps')) + '</label>' : '') +
+    (NET_STAFF ? '<label>' + esc(t('netOptEff')) + ' <input type="number" min="50" max="100" step="1" data-net-opt="poeEff" value="' + (O.poeEff ? Math.round(O.poeEff * 100) : '') + '" placeholder="90"></label>' +
+      '<label>' + esc(t('netOptPf')) + ' <input type="number" min="0.5" max="1" step="0.05" data-net-opt="upsPf" value="' + (O.upsPf || '') + '" placeholder="0.6"></label>' +
+      '<p class="help small">' + esc(t('netOptSpecHelp')) + '</p>' : '') + '</div>');
   const W = N.warn.filter(w => NET_STAFF || w.lvl === 'e' || NET_CUST_WARN.has(w.key));
   if (W.length) h.push('<h4>' + esc(t('netWarnT')) + '</h4><ul class="net-warn" id="netWarn">' + W.map(w => '<li data-lvl="' + w.lvl + '" data-key="' + w.key + '"><b>' + esc(t('netLvl_' + w.lvl)) + '</b> ' + esc(t(w.key, w.p.id ? { ...w.p, id: netName(N.nodes.find(n => n.id === w.p.id), N) } : w.p)) + '</li>').join('') + '</ul>');
   if (NET_STAFF) {
@@ -1506,9 +1524,10 @@ function paintNet(b) {
     h.push('<p class="help small" id="netCab">' + esc(t('netCab', { u: N.cab.u, t: N.cab.tierU, va: N.cab.upsVA, w: N.cab.loadW })) + ' ' + esc(N.cab.items.map(it => (it.qty > 1 ? it.qty + ' × ' : '') + t('cb_' + it.k)).join(t('listSep'))) + '</p>');
     if (N.cable) h.push('<p class="help small" id="netCable">' + esc(t('netCableDet', { cam: fmt(N.cable.camM), up: fmt(N.cable.cuUpM), fo: fmt(N.cable.foUpM), l: fmt(N.cable.longest) })) + '</p>');
     const rd = R.raid5 ? t('netRaid5', { u: fmt(R.raid5.usableTb), d: R.raid5.days, m: fmt(R.raid5.marginPct, 1) }) + (R.raid6 ? ' ' + t('netRaid6', { u: fmt(R.raid6.usableTb), d: R.raid6.days, m: fmt(R.raid6.marginPct, 1) }) : '') : t('netRaidNo');
+    if (R.raid) h.push('<p class="help small" id="netRaidSel">' + esc(t('netRaidSel', { r: R.raid, q: R.hddQty, s: R.hddTb, u: fmt(R.usableTb), d: R.daysUsable, m: fmt(R.usableMarginPct, 1) })) + '</p>');
     h.push('<p class="help small" id="netRec">' + esc(t('netRecDet', { days: P.site.days, bare: fmt(R.bareTb, 1), t: fmt(R.targetPct, 1), raw: fmt(R.rawTb), need: fmt(R.needTb, 1), d: R.daysRaw, m: fmt(R.rawMarginPct, 1), mbps: fmt(R.mbps) }) + ' ' + rd) + '</p>');
     const U = N.cab.ups;
-    h.push('<p class="help small" id="netUps">' + esc(t('netUpsDet', { w: U.loadW, nvr: U.nvrW, sw: U.swW, poe: U.poeW, pin: U.poeInW, eff: Math.round(U.eff * 100), mon: U.monitorW, pf: U.pf, max: Math.round(U.maxLoad * 100), va: U.needVA, q: U.qty, sel: U.va, pct: U.loadPct })) + '</p>');
+    h.push('<p class="help small" id="netUps">' + esc(t('netUpsDet', { w: U.loadW, nvr: U.nvrW, sw: U.swW, poe: U.poeW, pin: U.poeInW, eff: Math.round(U.eff * 100), mon: U.monitorW, pf: U.pf, max: Math.round(U.maxLoad * 100), va: U.needVA, q: U.qty, sel: U.va, pct: U.loadPct }) + ' ' + t(U.src.eff === 'spec' || U.src.pf === 'spec' ? 'netUpsSpec' : 'netUpsDefault')) + '</p>');
     h.push('<p class="help small">' + esc(t('netOneList')) + '</p>');
     h.push('<p class="help small">' + esc(t('netAssume')) + '</p></details>');
   }
@@ -1516,14 +1535,24 @@ function paintNet(b) {
 }
 function netConfirm() {
   const N = netOf(); if (N.rack.ok) return;
-  P.nvr = { x: N.rack.x, y: N.rack.y }; P.net = { ok: true };
+  P.nvr = { x: N.rack.x, y: N.rack.y }; P.net = netOk();
   P.net.dev = devPlaces(netOf());          // the edge devices are fixed where the design put them (saved with the project)
   changed(); renderResults(); toast(t('netRackDone'));
 }
 /* the edge devices back to the automatic places for the current cameras (keeps the confirmed cabinet) */
+/* the confirmed state, keeping the project's network options */
+function netOk() { return P.net && P.net.opt ? { ok: true, opt: P.net.opt } : { ok: true }; }
+/* a network option changed (RAID level, edge UPS, the manufacturer's figures): stored in P.net.opt, defaults dropped */
+function netSetOpt(k, v) {
+  const o = { ...((P.net && P.net.opt) || {}) };
+  if (v === undefined || v === null || v === false || v === 0 || v === '') delete o[k]; else o[k] = v;
+  if (Object.keys(o).length) P.net = { ...(P.net || {}), opt: o };
+  else if (P.net) { delete P.net.opt; if (!P.net.ok) delete P.net; }
+  changed(); renderResults();
+}
 function netRedo() {
   if (!P.net || !P.net.ok) return;
-  P.net = { ok: true }; P.net.dev = devPlaces(netOf());
+  P.net = netOk(); P.net.dev = devPlaces(netOf());
   changed(); renderResults(); scheduleRender(); toast(t('netRedoDone'));
 }
 

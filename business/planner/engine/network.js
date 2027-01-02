@@ -46,8 +46,21 @@ export const NET = Object.freeze({
   upsMaxLoad: 0.8,         // a UPS is sized to run at most at this share of its watt rating (safety margin)
   nvrU: Object.freeze({ 4: 1, 8: 1, 16: 1, 32: 2, 64: 2 }),
   ppPorts: 24, edgeBoxU: 6,
-  portW: 30               // the most one PoE+ port gives (802.3at class 4, generic)
+  portW: 30,              // the most one PoE+ port gives (802.3at class 4, generic)
+  raidLevels: Object.freeze([0, 5, 6])   // storage option: no RAID (default), RAID 5 (one drive may fail), RAID 6 (two)
 });
+/* Project options (phase-1 close, owner 2027-01-02), saved as p.net.opt:
+ *   raid    0 | 5 | 6   the drives are chosen so the usable capacity (after parity) holds the days + headroom
+ *   edgeUps true        a small UPS for each edge switch (extenders are powered from the main switch, already on its UPS)
+ *   poeEff / upsPf      the manufacturer's figures when known (datasheet); they take priority over the defaults
+ *                       (NET.poeEff 0.9, ACC.upsPf 0.6). Outdoor enclosures are not an option: added whenever needed. */
+export function netOpts(p) {
+  const o = (p && p.net && p.net.opt) || {};
+  const frac = (v, lo) => (typeof v === 'number' && v >= lo && v <= 1 ? v : null);
+  return { raid: NET.raidLevels.includes(o.raid) ? o.raid : 0, edgeUps: o.edgeUps === true, poeEff: frac(o.poeEff, 0.5), upsPf: frac(o.upsPf, 0.5) };
+}
+const vaFor = (w, pf) => { const need = w / pf / NET.upsMaxLoad, top = ACC.upsTiersVA[ACC.upsTiersVA.length - 1], q = need > top ? Math.ceil(need / top) : 1;
+  return { needVA: Math.round(need), qty: q, va: ACC.upsTiersVA.find(v => v >= need / q) || top }; };
 const EQUIP_ROOM = 'r_server';
 const NEAR_ROOMS = ['r_office', 'r_reception'];     // secure, staffed rooms preferred for a proposed cabinet
 
@@ -108,6 +121,7 @@ export function buildNetwork(p, C, b, o) {
   const cal = !(o && o.calibrated === false);
   const floors = Math.max(1, Math.round((p.site && p.site.floors) || p.floors || 1)), F = floors - 1;
   const W = [], warn = (lvl, key, prm) => W.push({ lvl, key, p: prm || {} });
+  const opt = netOpts(p), eff = opt.poeEff || NET.poeEff, pf = opt.upsPf || ACC.upsPf;
   const rack = rackOf(p, C), camW = c => C.CAMERA_TYPES[c.type].poeW;
   const cams = p.cams.slice();
   // 1. cameras within the copper link of the cabinet hang on the main switch; the rest go to edge devices
@@ -206,19 +220,29 @@ export function buildNetwork(p, C, b, o) {
   if (overLink) warn('w', 'nw_link', { n: overLink, m: NET.linkM });
   // 5. recorder and storage (the same figures as the equipment list), drives raw and after RAID, incoming bitrate
   const nv = b.rows.find(r => r.item === 'nvr'), hd = b.rows.find(r => r.item === 'hdd');
-  const used = b.total, chTot = nv.qty * nv.ch, st = b.storage, per = hd.qty / nv.qty;
+  const used = b.total, chTot = nv.qty * nv.ch, st = b.storage;
   const daysOf = tb => st.tb > 0 ? Math.floor((p.site ? p.site.days : 0) * tb / st.tb) : 0;
-  const rawTb = hd.qty * hd.sizeTb;
   // margin = how much more than the bare need (the recording days at the chosen bitrate) the capacity holds; the target
   // is the storage headroom (bom.js: tbH = tb x 1.10). Drive TB are decimal, like the need; file-system overhead not counted.
   const mg = tb => st.tb > 0 ? Math.round((tb / st.tb - 1) * 1000) / 10 : 0;
-  const raid = (lose, min) => { if (per < min) return null; const u = (per - lose) * hd.sizeTb * nv.qty; return { usableTb: u, days: daysOf(u), marginPct: mg(u), ok: u >= st.tbH }; };
-  const rec = { qty: nv.qty, ch: nv.ch, used, free: chTot - used, hddQty: hd.qty, hddTb: hd.sizeTb, tb: st.tbH, needTb: st.tbH, bareTb: Math.round(st.tb * 100) / 100,
+  // drives: as calcBom chose them (no RAID), or chosen again for the RAID option the same way (the smallest drive size
+  // whose count, parity included, fits the recorder's bays) so the usable capacity holds the need with its headroom
+  const par = opt.raid === 6 ? 2 : opt.raid === 5 ? 1 : 0, bays = nv.bays || C.NVR_BAYS[nv.ch];
+  let per = hd.qty / nv.qty, size = hd.sizeTb, raidFit = true;
+  if (par) {
+    const need = st.tbH / nv.qty, minN = par === 2 ? 4 : 3;
+    const pick = C.HDD_SIZES_TB.map(z => ({ z, n: Math.max(minN, Math.ceil(need / z) + par) })).find(q => q.n <= bays);
+    if (pick) { per = pick.n; size = pick.z; } else { per = bays; size = C.HDD_SIZES_TB[C.HDD_SIZES_TB.length - 1]; raidFit = bays >= minN && (bays - par) * size >= need; if (!raidFit) warn('e', 'nw_raidFit', { raid: opt.raid, bays }); }
+  }
+  const rawTb = per * size * nv.qty, usableTb = (per - par) * size * nv.qty;
+  const raid = (lose, min) => { if (per < min) return null; const u = (per - lose) * size * nv.qty; return { usableTb: u, days: daysOf(u), marginPct: mg(u), ok: u >= st.tbH }; };
+  const rec = { qty: nv.qty, ch: nv.ch, used, free: chTot - used, hddQty: per * nv.qty, hddTb: size, raid: opt.raid, usableTb, daysUsable: daysOf(usableTb), usableMarginPct: mg(usableTb),
+    changedDrives: par > 0 && (per * nv.qty !== hd.qty || size !== hd.sizeTb), tb: st.tbH, needTb: st.tbH, bareTb: Math.round(st.tb * 100) / 100,
     targetPct: Math.round((st.tbH / st.tb - 1) * 1000) / 10, rawMarginPct: mg(rawTb), rawTb, days: p.site ? p.site.days : undefined,
-    daysRaw: daysOf(rawTb), raid5: raid(1, 3), raid6: raid(2, 4), mbps: Math.round(st.mbps), overflow: !!hd.overflow };
+    daysRaw: daysOf(rawTb), raid5: raid(1, 3), raid6: raid(2, 4), mbps: Math.round(st.mbps), overflow: !!hd.overflow && !par, raidFit };
   if (used > chTot) warn('e', 'nw_channels', { used, ch: chTot });
   if (rec.overflow) warn('e', 'nw_hdd', {});
-  if (rec.raid5 && !rec.raid5.ok) warn('i', rec.raid5.days >= rec.days ? 'nw_raid5m' : 'nw_raid5', { d: rec.raid5.days, days: rec.days, u: rec.raid5.usableTb, need: Math.round(rec.needTb * 10) / 10 });
+  if (!par && rec.raid5 && !rec.raid5.ok) warn('i', rec.raid5.days >= rec.days ? 'nw_raid5m' : 'nw_raid5', { d: rec.raid5.days, days: rec.days, u: rec.raid5.usableTb, need: Math.round(rec.needTb * 10) / 10 });
   if (p.net && p.net.recorder === 'dvr') warn('e', 'nw_dvr', {});
   // 6. main cabinet contents, size and backup power
   const mainN = nodes[0], swQty = mainN.qty || 1, edgeN = nodes.filter(n => n.kind !== 'main');
@@ -232,20 +256,25 @@ export function buildNetwork(p, C, b, o) {
   // backup power of the main cabinet (final check 2027-01-02): recorder + main switch own draw + its PoE output taken
   // from the mains through the PoE supply (efficiency) + monitor; VA = W / power factor; the UPS runs at most at
   // upsMaxLoad of its rating. Edge switches / extenders are fed at their place (see nw_power), not by this UPS.
-  const poeIn = mainN.needW / NET.poeEff;
+  const poeIn = mainN.needW / eff;
   const loadW = nv.qty * ACC.nvrW + swQty * NET.swW + poeIn + ACC.monitorW;
-  const needVA = loadW / ACC.upsPf / NET.upsMaxLoad, topVA = ACC.upsTiersVA[ACC.upsTiersVA.length - 1];
-  const upsQty = needVA > topVA ? Math.ceil(needVA / topVA) : 1;
-  const upsVA = ACC.upsTiersVA.find(v => v >= needVA / upsQty) || topVA;
+  const uv = vaFor(loadW, pf), upsVA = uv.va, upsQty = uv.qty;
   const ups = { nvrW: nv.qty * ACC.nvrW, swW: swQty * NET.swW, poeW: Math.round(mainN.needW), poeInW: Math.round(poeIn), monitorW: ACC.monitorW,
-    loadW: Math.round(loadW), pf: ACC.upsPf, eff: NET.poeEff, maxLoad: NET.upsMaxLoad, needVA: Math.round(needVA), va: upsVA, qty: upsQty,
-    loadPct: Math.round(loadW / (upsVA * upsQty * ACC.upsPf) * 100) };
+    loadW: Math.round(loadW), pf, eff, maxLoad: NET.upsMaxLoad, needVA: uv.needVA, va: upsVA, qty: upsQty,
+    loadPct: Math.round(loadW / (upsVA * upsQty * pf) * 100), src: { eff: opt.poeEff ? 'spec' : 'default', pf: opt.upsPf ? 'spec' : 'default' } };
   const cab = { items, u: usedU, tierU, upsVA, upsQty, loadW: Math.round(loadW), ups, pp: ppQty };
 
   // 7. totals for the equipment list, the accessories and the report: the drawn floor x floors (indoor parts only; an
   //    outdoor camera is counted once, as bom.js / storage.js do). Upper floors get a floor switch at the cabinet's place
   //    for the main switch's indoor cameras; the riser between floors is left to the technician (no length).
   const mult = inner => (inner ? floors : 1);
+  // an edge device outdoors (it serves only outdoor cameras, or it stands on / beyond the building's outline) gets a
+  // weatherproof enclosure automatically: an outdoor cabinet for a switch, a sealed box for an extender
+  const onEdge = n => n.x <= 0.05 || n.y <= 0.05 || n.x >= p.plan.W - 0.05 || n.y >= p.plan.H - 0.05 || !roomAt(p.plan.rooms || [], n.x, n.y);
+  for (const n of edgeN) n.outdoor = n.cams.every(id => !isIn(id)) || onEdge(n);
+  // optional small UPS per edge switch: its own draw + its PoE output through the supply, same power factor and limit
+  const edgeUps = {};
+  if (opt.edgeUps) for (const n of edgeN.filter(n => n.kind === 'sw')) { const v = vaFor(NET.swW + n.needW / eff, pf); n.ups = v; edgeUps[v.va] = (edgeUps[v.va] || 0) + v.qty * mult(n.cams.some(isIn)); }
   const sumRaw = f => links.filter(f).reduce((s, l) => s + l.raw * (l.kind === 'cam' ? mult(!l.out) : mult(l.inner)), 0);
   const camRaw = sumRaw(l => l.kind === 'cam'), cuUpRaw = sumRaw(l => l.kind === 'up' && l.media === 'cu'), foUpRaw = sumRaw(l => l.kind === 'up' && l.media === 'fo');
   const edgeTiers = {};
@@ -264,7 +293,10 @@ export function buildNetwork(p, C, b, o) {
     floorSw, edge: Object.keys(edgeTiers).map(Number).sort((a, c) => a - c).map(t => ({ ports: t, qty: edgeTiers[t], budgetW: NET.tiers.find(x => x[0] === t)[1] })),
     ext: edgeN.filter(n => n.kind === 'ext').reduce((s, n) => s + mult(n.cams.some(isIn)), 0),
     foLinks: edgeN.filter(n => n.uplink.media === 'fo').reduce((s, n) => s + mult(n.cams.some(isIn)), 0),
-    edgeBoxes: edgeN.filter(n => n.kind === 'sw').reduce((s, n) => s + mult(n.cams.some(isIn)), 0) + F,
+    edgeBoxes: edgeN.filter(n => n.kind === 'sw' && !n.outdoor).reduce((s, n) => s + mult(n.cams.some(isIn)), 0) + F,
+    edgeBoxesOut: edgeN.filter(n => n.kind === 'sw' && n.outdoor).reduce((s, n) => s + mult(n.cams.some(isIn)), 0),
+    extBoxesOut: edgeN.filter(n => n.kind === 'ext' && n.outdoor).reduce((s, n) => s + mult(n.cams.some(isIn)), 0),
+    edgeUps: Object.keys(edgeUps).map(Number).sort((a, c) => a - c).map(va => ({ va, qty: edgeUps[va] })),
     risers: F, camRaw, cuUpRaw, foUpRaw, cuRaw: camRaw + cuUpRaw, pp: ppQty * (1 + (F ? F : 0))
   };
   // 8. cables shown (the drawn floor), and notes
@@ -272,10 +304,11 @@ export function buildNetwork(p, C, b, o) {
   if (!cal) warn('w', 'nw_nocal', {});
   if (!rack.ok) warn('w', 'nw_rack', {});
   // edge devices are fed where they stand, not by the cabinet UPS (extenders are fed over PoE from the main switch)
-  if (edgeN.some(n => n.kind === 'sw')) warn('i', 'nw_power', { n: totals.edgeBoxes - F });
+  const swEdge = edgeN.filter(n => n.kind === 'sw').length;
+  if (swEdge) warn('i', opt.edgeUps ? 'nw_powerUps' : 'nw_power', { n: swEdge });
   warn('i', 'nw_draft', {});
   for (const n of nodes) delete n._up;
-  return { rack, nodes, links, rec, cab, cable, totals, warn: W, cal, floors };
+  return { rack, nodes, links, rec, cab, cable, totals, warn: W, cal, floors, opt };
 }
 
 /** The saved places of the edge devices (stored with the confirmed cabinet, see app.js). */
@@ -298,10 +331,14 @@ export function applyNetwork(b, N, C) {
       for (const e of T.edge) rows.push({ item: 'poe', role: 'edge', qty: e.qty, ports: e.ports, budgetW: e.budgetW });
       if (T.ext) rows.push({ item: 'ext', qty: T.ext });
       if (T.edgeBoxes) rows.push({ item: 'edgeBox', qty: T.edgeBoxes, u: NET.edgeBoxU });
+      if (T.edgeBoxesOut) rows.push({ item: 'edgeBoxOut', qty: T.edgeBoxesOut, u: NET.edgeBoxU });
+      if (T.extBoxesOut) rows.push({ item: 'extBoxOut', qty: T.extBoxesOut });
+      for (const u of T.edgeUps) rows.push({ item: 'edgeUps', qty: u.qty, va: u.va });
     } else if (r.item === 'cable') {
       rows.push({ item: 'cable', qty: N.cal ? boxes : null, meters: N.cal ? cableM : null, boxM: C.CABLE_BOX_M });
       if (T.foLinks) rows.push({ item: 'fiber', qty: T.foLinks, meters: N.cal ? Math.ceil(T.foUpRaw / C.CABLE_ROUND_M) * C.CABLE_ROUND_M : null });
-    } else if (r.item === 'rack') rows.push({ item: 'rack', qty: 1, units: N.cab.tierU, va: (N.cab.upsQty > 1 ? N.cab.upsQty + ' × ' : '') + N.cab.upsVA, loadW: N.cab.loadW });
+    } else if (r.item === 'hdd' && N.rec.raid) rows.push({ ...r, qty: N.rec.hddQty, sizeTb: N.rec.hddTb, raid: N.rec.raid, usableTb: N.rec.usableTb, overflow: false });
+    else if (r.item === 'rack') rows.push({ item: 'rack', qty: 1, units: N.cab.tierU, va: (N.cab.upsQty > 1 ? N.cab.upsQty + ' × ' : '') + N.cab.upsVA, loadW: N.cab.loadW });
     else rows.push(r);
   }
   const swN = T.main.qty + (T.floorSw ? T.floorSw.qty : 0) + T.edge.reduce((s, e) => s + e.qty, 0);

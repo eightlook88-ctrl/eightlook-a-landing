@@ -220,3 +220,14 @@ Existing BOM, report, message and cable figures are untouched.
   reopened unchanged; "re-place automatically" button for staff and customers.
 - Customer view: summary + warnings for the cabinet / calibration / draft only; the printed report carries the same
   summary, never the staff details (ports, PoE, RAID, per-device links).
+
+### N1 close (owner 2027-01-02): options, outdoor enclosures, manufacturer figures
+- `p.net.opt` (saved even before the cabinet is confirmed; defaults are not stored): `raid` 0/5/6 re-chooses the drives
+  (smallest size whose count, parity included, fits the bays and holds the need + headroom; error `nw_raidFit` if not);
+  `edgeUps` adds a small UPS per edge switch (switch + PoE / efficiency, PF, <= 80% load); `poeEff` / `upsPf` are the
+  manufacturer's figures and take priority over the defaults (0.9 / 0.6), labelled as such for the team.
+- Outdoor enclosures are automatic: an edge device serving only outdoor cameras, or standing on / beyond the outline,
+  gets an outdoor cabinet (switch, IP55+) or a sealed box (extender, IP66) instead of the indoor wall box.
+- Customer: the storage choice and the edge-UPS choice; the team also enters the manufacturer's figures.
+- Local preview (b2b-study preview-server.cjs) strips the Google tag and keeps every cross-origin request inside the
+  page: no real events to Google or the CRM from local testing. The page files are unchanged.

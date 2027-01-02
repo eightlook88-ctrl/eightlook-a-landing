@@ -126,8 +126,17 @@ export function parseProject(obj, C) {
   out.nvr = { x: num(p.nvr && p.nvr.x, 0, W, 1), y: num(p.nvr && p.nvr.y, 0, H, 1) };
   // N1 (2027-01-02): network design state. Present only once the customer confirmed (or placed) the main cabinet, so a
   // project without it stays byte-identical. ok = the recorder's place is the cabinet's place.
+  // phase-1 close: network options (RAID level, edge UPS, the manufacturer's PoE efficiency / UPS power factor) may be
+  // saved before the cabinet is confirmed; only valid, non-default values are kept
+  const po = p.net && typeof p.net === 'object' && p.net.opt && typeof p.net.opt === 'object' ? p.net.opt : null, opt = {};
+  if (po) {
+    if (po.raid === 5 || po.raid === 6) opt.raid = po.raid;
+    if (po.edgeUps === true) opt.edgeUps = true;
+    for (const k of ['poeEff', 'upsPf']) if (typeof po[k] === 'number' && po[k] >= 0.5 && po[k] <= 1) opt[k] = Math.round(po[k] * 1000) / 1000;
+  }
+  if (Object.keys(opt).length) out.net = { opt };
   if (p.net && typeof p.net === 'object' && p.net.ok === true) {
-    out.net = { ok: true };
+    out.net = { ok: true, ...(out.net || {}) };
     // acceptance 2027-01-02: the places of the edge switches / PoE extenders saved with the confirmed cabinet
     if (Array.isArray(p.net.dev)) out.net.dev = p.net.dev.slice(0, 60).filter(d => d && (d.k === 'sw' || d.k === 'ext'))
       .map(d => ({ k: d.k, x: num(d.x, 0, W, 0), y: num(d.y, 0, H, 0),

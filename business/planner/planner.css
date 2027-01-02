@@ -475,5 +475,10 @@ body:not([data-step="3"]) .cam-legend{display:none}
 .net-card .net-rack{background:#FFF4E8;border:1px solid #F48C2C;border-radius:10px;padding:10px 12px;margin:8px 0}
 .net-card .net-rack p{margin:0 0 8px}
 .net-card .net-sum{margin:6px 0;padding-inline-start:20px;line-height:1.7}
+.net-card .net-opts{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:8px 0;padding:10px 12px;border:1px solid var(--line,#e3e3e3);border-radius:10px}
+.net-card .net-opts label{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
+.net-card .net-opts select,.net-card .net-opts input[type=number]{min-height:36px;border:1px solid #ccc;border-radius:8px;padding:4px 8px;font:inherit;max-width:100%}
+.net-card .net-opts input[type=number]{width:90px}
+.net-card .net-opts .help{flex-basis:100%;margin:0}
 .net-card .net-warn{margin:6px 0;padding-inline-start:20px;line-height:1.6;font-size:14px}
 .net-card .net-warn li[data-lvl=e] b{color:#b3261e}.net-card .net-warn li[data-lvl=w] b{color:#a35400}.net-card .net-warn li[data-lvl=i] b{color:#555}

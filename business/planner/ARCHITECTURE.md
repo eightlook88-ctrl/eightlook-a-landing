@@ -156,3 +156,51 @@ Privacy: the image and pixels never leave the device. The saved-plan snapshot al
 - 3D: rack rows go as `data.racks` (uprights, beams, shelves, goods; 2.4 m high, 1 m deep), other walls as `data.walls`. Coverage still treats racks as view-blocking. The same rack code was added to dev/view3d.src.js AND written into 3d/planner-3d.min.js by hand (no npm tools on this PC); the next rebuild with build-3d.mjs gives the same result from the source.
 - 2D: cameras read from the plan (`from:'plan'`) wear a green ring; legend #camLegend at step 3.
 - Not done: room-name reading (no OCR engine), scale-bar reading.
+
+## Network design N1 (owner-approved 2027-01-02, local build and tests only)
+What this phase adds:
+- `engine/network.js` (pure). `buildNetwork(P, C, bom, {calibrated})` returns:
+  - `rack`;
+  - `nodes` (main switch, edge switches, PoE extenders);
+  - `links` (camera→device, device→cabinet, copper / fibre, metres or null);
+  - `rec` (channels, drives);
+  - `cab` (cabinet contents, U, UPS);
+  - `cable`;
+  - `boq` (generic network items);
+  - `warn` (e / w / i).
+- Its planning figures sit in `NET`, not in constants.js, so `constantsVersion` and every existing output stay unchanged. They are owner-approved starting assumptions, not product specs:
+  - switches 8/16/24/48 ports;
+  - 25% PoE margin;
+  - 90 m copper link, 100 m channel;
+  - fibre beyond.
+
+Where the main cabinet goes:
+- An `r_server` room holds it; this is settled.
+- Else a place is PROPOSED (office/reception or the wall nearest the cameras, never a private room) and must be confirmed:
+  - either «أؤكد هذا المكان», which moves `P.nvr` there;
+  - or by dragging the recorder.
+- Either way this stores `P.net = {ok:true}`.
+- `P.net` is absent until then, so old projects and snapshots stay byte-identical.
+
+Other rules:
+- **Far cameras.** Cameras beyond the 90 m copper link are grouped round edge switches, linked by copper if within the link, else fibre.
+- **PoE extender.** A group of 1–2 low-power cameras gets an extender on the cable route when copper stays within the link on both sides.
+- **Calibration.** `P.plan.bg.cal` is set only when the imported scale came from a line of known length. An imported plan without it shows no cable lengths (`cable: null`, warning `nw_nocal`). Drawn and sample plans use the typed sizes.
+
+UI:
+- Step 3: the «أجهزة الشبكة على المخطط» toggle (view only), drawn by `netLayer` in render/plan-svg.js.
+- Step 5: the `#netCard` card.
+- **Customers** see the summary, the cabinet question and the rack / calibration / draft notes.
+- **Staff** see per-device ports and PoE, the cabinet, cables and the network BOQ. Staff means:
+  - the technician review (`#edit=`);
+  - or `?staff=1` on localhost only.
+- Hook: `window.__planner.network()`.
+
+Not in N1 (later phases, each needs owner approval):
+- device library with drag and drop;
+- logic and cabinet views;
+- 3D devices;
+- report / PDF and BOQ merge;
+- catalogue models.
+
+Existing BOM, report, message and cable figures are untouched.

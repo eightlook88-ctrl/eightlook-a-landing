@@ -16,6 +16,7 @@ import { newProject, parseProject, serializeProject, wrapState, unwrapState, STA
 import { buildMessage, SECTOR_AR } from './engine/message.js';
 import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render/plan-svg.js';
 import { createPlans } from './plans.js';
+import { buildNetwork } from './engine/network.js';
 import { snapshotOf, resultsOf, planTitle } from './engine/plan-link.js';
 import { autoplaceOutdoor, computeOutdoorCoverage, clampToApron, clipToApron, outwardDir, isOut, hasOut } from './engine/outdoor.js';
 
@@ -47,6 +48,9 @@ const EDIT = createEdit(window.ELB_PLANS, {
   C, t: (k, v) => t(k, v), payload: () => planPayload(),
   load: (p, ui) => loadReview(p, ui)
 });
+// N1: the full technical network details (ports, PoE, cables, cabinet, network BOQ) are for the EightLook team: the
+// technician review (#edit=, edit.js) and a local preview opened with ?staff=1 on localhost only. Customers see the summary.
+const NET_STAFF = !!EDIT || (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && /[?&]staff=1(&|$)/.test(location.search));
 const PLANS = EDIT ? null : createPlans(window.ELB_PLANS, {
   lang: () => U.lang, refresh: () => { if (U.step === 6) syncWa(); }, persist: () => saveNow(), message: () => waText(),
   payload: () => planPayload()
@@ -228,6 +232,10 @@ function cov() {
   return R;
 }
 function bom() { return calcBom({ ...P.site, cams: P.cams, nvr: P.nvr }, C); }
+/* N1 (2027-01-02): network design (engine/network.js). Calibrated = a drawn / sample plan (sizes as typed) or an
+ * imported plan scaled by a line of known length; an imported plan scaled by its width only shows no cable lengths. */
+function netCal() { const bg = P.plan.bg; return !(bg && Number.isFinite(bg.bx)) || bg.cal === true; }
+function netOf(b) { return buildNetwork(P, C, b || bom(), { calibrated: netCal() }); }
 // A1: outdoor coverage (null without outdoor cameras), cached by plan geometry + outdoor cameras
 let RO = null, roKey = '';
 function ocov() {
@@ -293,7 +301,8 @@ const icon = n => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '<
 
 /* ------------------------------------------------------------------ plan rendering */
 // v-A1: the drawing moved to render/plan-svg.js (shared with the read-only plan page); same output.
-function planCtx() { const rc = cov(); return { P, U, rc, t, dir: I18N[U.lang].dir, C, coarse, drag, tool: drawTool(), zones: rc.fast ? null : zonesOf(rc).zones }; }
+function planCtx() { const rc = cov(); return { P, U, rc, t, dir: I18N[U.lang].dir, C, coarse, drag, tool: drawTool(), zones: rc.fast ? null : zonesOf(rc).zones,
+  net: U.net && U.step === 3 && P.cams.length ? netOf() : null, netStaff: NET_STAFF }; }
 // phase 2: blind-spot zones (engine/blind.js), cached on the coverage result
 function zonesOf(rc) { if (!rc.zonesR) rc.zonesR = blindZones(rc, P.plan); return rc.zonesR; }
 function planMarkup(o) { return planMarkupOf(planCtx(), o); }
@@ -588,6 +597,7 @@ function endPointer(e) {
     if (r && isExcluded(r, C)) { c.x = d.x0; c.y = d.y0; dirty = true; toast(t('exclNoCam')); }
   }
   if (d.kind === 'nvr' && nvrInPrivacy(P.plan, P.nvr, C)) { P.nvr = { x: d.x0, y: d.y0 }; dirty = true; toast(t('exclNoNvr')); }   // v4
+  if (d.kind === 'nvr' && (P.nvr.x !== d.x0 || P.nvr.y !== d.y0)) P.net = { ok: true };   // N1: placed by hand = confirmed
   if (['cam', 'dir', 'fov', 'range', 'nvr'].includes(d.kind)) { P.state.userEdited = true; changed(); if (d.kind !== 'nvr') announceCoverage(); }
   if (d.kind === 'pan') save();
   scheduleRender();
@@ -990,6 +1000,13 @@ $('btnDone').addEventListener('click', () => selectCam(null));
 $('btnAuto').addEventListener('click', () => runAuto(false));
 $('btnClearCams').addEventListener('click', () => { P.cams = []; U.sel = null; P.state.userEdited = true; P.state.autoDone = true; changed(); updateSheet(); scheduleRender(); });
 $('chkBlind').addEventListener('change', function () { U.blind = this.checked; save(); scheduleRender(); });
+// N1: network layer on the plan (view only) and the cabinet place (confirm here, or drag the recorder at step 3)
+$('chkNet').addEventListener('change', function () { U.net = this.checked; scheduleRender(); });
+$('netCard').addEventListener('click', e => {
+  const a = e.target.closest('[data-net]'); if (!a) return;
+  if (a.dataset.net === 'confirm') netConfirm();
+  else if (a.dataset.net === 'move') { U.net = true; $('chkNet').checked = true; go(3); toast(t('netRackMoveHelp')); }
+});
 
 /* ------------------------------------------------------------------ mobile tool sheet */
 function updateGrip() {
@@ -1033,6 +1050,7 @@ function applyTemplate() {
   P.plan.W = tp.W; P.plan.H = tp.H; P.plan.rooms = tp.rooms; P.plan.openings = tp.openings; P.nvr = tp.nvr;
   if (P.plan.bg) P.plan.bg.show = false;                  // a sample layout does not match an uploaded image
   delete P.plan.src;                                       // 2027-01-02: the sample layout is now the geometry
+  delete P.net;                                            // N1: a new building needs its cabinet place again
   P.cams = []; U.sel = null; U.selRoom = null; P.state.userEdited = false; P.state.autoDone = false;
   U.view = null; changed(); syncSize(); syncBg(); syncUpload();
 }
@@ -1195,7 +1213,8 @@ function applyImport(res) {
     const dir = c.dir !== null ? c.dir : r ? Math.round(normDeg(Math.atan2(r.y + r.h / 2 - y, r.x + r.w / 2 - x) * 180 / Math.PI)) % 360 : 0;
     return { id: nextId('c'), type: typeIn, x, y, dir, fov: b.fov, range: b.range, res: b.res, from: 'plan' };
   });
-  P.nvr = defaultNvr(P.plan.rooms, C);
+  P.nvr = defaultNvr(P.plan.rooms, C); delete P.net;         // N1: a new building needs its cabinet place again
+  if (res.cal) P.plan.bg.cal = true; else delete P.plan.bg.cal;   // N1: scale from a line of known length
   P.site.area = Math.round(clamp(P.plan.W * P.plan.H, C.LIMITS.area[0], C.LIMITS.area[1]));
   P.state.autoDone = true; P.state.userEdited = true;          // step 3 keeps these cameras (no automatic placement)
   U.sel = null; U.selRoom = null; U.selObst = null; U.view = null; U.rot = undefined;
@@ -1428,6 +1447,55 @@ function paintReport(b, rc) {
   $('zonesRes').innerHTML = areaCovHtml(rc) + zonesHtml(rc);
   const cf = confirmItems(A, rc);
   $('confirmRes').innerHTML = cf.length ? '<h4>' + esc(t('confirmT')) + '</h4><ul class="cfl">' + cf.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
+  paintNet(b);
+}
+
+/* N1 (2027-01-02): «الشبكة والأجهزة» card. Customers: the cabinet's place (confirm / move), a short summary and the
+ * warnings that concern them. Staff (NET_STAFF): per-device ports and PoE, links, cabinet contents, network BOQ. */
+const NET_CUST_WARN = new Set(['nw_rack', 'nw_nocal', 'nw_draft']);
+function netName(n, N) {
+  if (n.kind === 'main') return t('netMain');
+  const i = N.nodes.filter(x => x.kind === n.kind).indexOf(n) + 1;
+  return t(n.kind === 'ext' ? 'netExtN' : 'netSwN', { n: i });
+}
+function paintNet(b) {
+  const el = $('netCard'); if (!el) return;
+  if (!P.cams.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const N = netOf(b), R = N.rec, edge = N.nodes.filter(n => n.kind === 'sw'), ext = N.nodes.filter(n => n.kind === 'ext');
+  const fo = N.nodes.filter(n => n.kind !== 'main' && n.uplink.media === 'fo').length;
+  const h = ['<h3>' + esc(t('netTitle')) + '</h3>'];
+  if (!N.rack.ok) h.push('<div class="net-rack" data-net-pending="1" role="status"><p>' + esc(t('netRackQ')) + '</p><div class="row"><button class="btn pri sm" type="button" data-net="confirm">' + esc(t('netRackConfirm')) + '</button><button class="btn ghost sm" type="button" data-net="move">' + esc(t('netRackMove')) + '</button></div></div>');
+  else h.push('<p class="help small" data-net-rack-ok="1">' + esc(t(N.rack.src === 'room' ? 'netRackRoom' : 'netRackUser')) + '</p>');
+  const sum = [t('netSumMain', { n: N.nodes[0].cams.length })];
+  const one = (k, n) => t(n === 1 ? k + '1' : k, { n });
+  if (edge.length) sum.push(one('netSumEdge', edge.length));
+  if (ext.length) sum.push(one('netSumExt', ext.length));
+  if (fo) sum.push(one('netSumFo', fo));
+  sum.push(t('netSumRec', { ch: R.ch * R.qty, free: R.free, q: R.hddQty, tb: R.hddTb, d: P.site.days }));
+  // the devices list above still counts every cable straight to the recorder (unchanged until the report phase): say so
+  if (N.cable) { const cu = N.cable.camM + N.cable.cuUpM; sum.push(t('netSumCable', { m: fmt(cu) }) + (N.cable.foUpM ? ' ' + t('netSumFoM', { m: fmt(N.cable.foUpM) }) : '') + (b.cableM > cu ? ' ' + t('netSumVsList', { old: fmt(b.cableM) }) : '')); }
+  else sum.push(t('netNoCal'));
+  h.push('<ul class="net-sum" id="netSum">' + sum.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>');
+  const W = N.warn.filter(w => NET_STAFF || w.lvl === 'e' || NET_CUST_WARN.has(w.key));
+  if (W.length) h.push('<h4>' + esc(t('netWarnT')) + '</h4><ul class="net-warn" id="netWarn">' + W.map(w => '<li data-lvl="' + w.lvl + '" data-key="' + w.key + '"><b>' + esc(t('netLvl_' + w.lvl)) + '</b> ' + esc(t(w.key, w.p.id ? { ...w.p, id: netName(N.nodes.find(n => n.id === w.p.id), N) } : w.p)) + '</li>').join('') + '</ul>');
+  if (NET_STAFF) {
+    const m = v => v === null || v === undefined ? '—' : fmt(v) + ' ' + t('u_m');
+    h.push('<details class="adv net-det" id="netDet" open><summary>' + esc(t('netDetT')) + '</summary>');
+    h.push('<div class="tscroll"><table class="tbl" id="netNodes"><thead><tr><th>' + [t('netNode'), t('netCams'), t('netPorts'), t('netPoe'), t('netUp')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' +
+      N.nodes.map(n => '<tr data-node="' + n.id + '" data-kind="' + n.kind + '"><td>' + esc(netName(n, N)) + (n.tier ? ' · ' + esc(t('netTier', { p: n.tier * (n.qty || 1) })) : '') + '</td><td>' + n.cams.length + '</td><td>' +
+        (n.kind === 'ext' ? n.portsUsed : n.portsUsed + ' / ' + n.tier * (n.qty || 1)) + '</td><td>' + Math.round(n.needW * (n.kind === 'ext' ? 1 : 1.25)) + ' / ' + n.budgetW + '</td><td>' +
+        (n.kind === 'main' ? '—' : esc(t(n.uplink.media === 'fo' ? 'netFo' : 'netCu')) + ' · ' + m(n.uplink.m)) + '</td></tr>').join('') + '</tbody></table></div>');
+    h.push('<p class="help small" id="netCab">' + esc(t('netCab', { u: N.cab.u, t: N.cab.tierU, va: N.cab.upsVA, w: N.cab.loadW })) + ' ' + esc(N.cab.items.map(it => (it.qty > 1 ? it.qty + ' × ' : '') + t('cb_' + it.k)).join(t('listSep'))) + '</p>');
+    if (N.cable) h.push('<p class="help small" id="netCable">' + esc(t('netCableDet', { cam: fmt(N.cable.camM), up: fmt(N.cable.cuUpM), fo: fmt(N.cable.foUpM), l: fmt(N.cable.longest) })) + '</p>');
+    h.push('<h4>' + esc(t('netBoqT')) + '</h4><div class="tscroll"><table class="tbl" id="netBoq"><tbody>' + N.boq.map(x => '<tr data-boq="' + x.k + '"><td>' + esc(t('nb_' + x.k + (x.k === 'foCable' && x.m === null ? 'NoM' : ''), { u: x.u, ports: x.ports, w: x.w, va: x.va, m: x.m === null || x.m === undefined ? '' : fmt(x.m) })) + '</td><td>' + x.qty + '</td></tr>').join('') + '</tbody></table></div>');
+    h.push('<p class="help small">' + esc(t('netAssume')) + '</p></details>');
+  }
+  el.innerHTML = h.join(''); el.hidden = false;
+}
+function netConfirm() {
+  const N = netOf(); if (N.rack.ok) return;
+  P.nvr = { x: N.rack.x, y: N.rack.y }; P.net = { ok: true };
+  changed(); renderResults(); toast(t('netRackDone'));
 }
 
 /* ------------------------------------------------------------------ send (WhatsApp line 42) */
@@ -1781,3 +1849,4 @@ window.__planner.outdoor = () => ocov();
 // 2027-01-02: what the 3D view is built from, and the upload state (read-only, no image data)
 window.__planner.scene = () => { const d = sceneData(); return { W: d.W, H: d.H, rooms: d.rooms.length, walls: d.walls.length, racks: d.racks.length, openings: d.openings.length, cams: d.cams.length }; };
 window.__planner.upload = () => ({ mode: uploadMode(), pending: pendingRead() });
+window.__planner.network = () => netOf();                  // N1: the network design (read-only)

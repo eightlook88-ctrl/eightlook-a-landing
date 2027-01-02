@@ -471,3 +471,9 @@ body.plan-pending .covbar,body.plan-pending #roomStat{visibility:hidden}
 .cam-legend i.lg-out{background:#1F6FB2;border-color:#fff;border-radius:3px;box-shadow:0 0 0 1px #1F6FB2}
 .cam-legend i.lg-rack{width:22px;height:8px;border-radius:2px;background:#8B5A2B;border:0}
 body:not([data-step="3"]) .cam-legend{display:none}
+/* N1 (2027-01-02): network card */
+.net-card .net-rack{background:#FFF4E8;border:1px solid #F48C2C;border-radius:10px;padding:10px 12px;margin:8px 0}
+.net-card .net-rack p{margin:0 0 8px}
+.net-card .net-sum{margin:6px 0;padding-inline-start:20px;line-height:1.7}
+.net-card .net-warn{margin:6px 0;padding-inline-start:20px;line-height:1.6;font-size:14px}
+.net-card .net-warn li[data-lvl=e] b{color:#b3261e}.net-card .net-warn li[data-lvl=w] b{color:#a35400}.net-card .net-warn li[data-lvl=i] b{color:#555}

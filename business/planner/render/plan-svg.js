@@ -120,6 +120,10 @@ export function planMarkup(x, o) {
   // v4: at step 2 (rooms) the recorder and the cameras are dimmed and take no pointer input, so they never cover a
   // room's corner handles (those are drawn last, on top); step 3 and the static plans are unchanged
   const roomEdit = o.edit && U.step === 2, quiet = roomEdit ? ' pointer-events="none" opacity=".45" data-quiet="1"' : '';
+  // N1 (2027-01-02): network layer (engine/network.js), only when the caller passes x.net (step 3 with «الشبكة» on, or
+  // the report plan). Drawn under the recorder and the cameras; takes no pointer input. Customers see the cabinet, the
+  // edge switches / extenders and their links to the cabinet; staff (x.netStaff) also see each camera's cable.
+  if (x.net) out.push(netLayer(x.net, P, k, !!x.netStaff, x.t, x.dir));
   // recorder
   const ns = 13 * k;
   out.push('<g data-nvr="1"' + quiet + ' transform="translate(' + P.nvr.x * S + ' ' + P.nvr.y * S + ')">' +
@@ -195,4 +199,32 @@ export function staticPlan(x, widthPx, p) {
   const m = hasOut(P.cams) ? x.C.OUTDOOR.apronM + 1 : 1;    // A1: outdoor cameras widen the view to the band
   const vw = (P.plan.W + 2 * m) * S, vh = (P.plan.H + 2 * m) * S;
   return '<svg viewBox="' + (-m * S) + ' ' + (-m * S) + ' ' + vw + ' ' + vh + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(t('rPlan')) + '">' + planMarkup(x, { k: vw / widthPx, p, edit: false, blind: true }) + '</svg>';
+}
+
+/** N1: network symbols. Uplinks: fibre = purple dashed, copper = grey; cables beyond the copper limit in red. */
+function netLayer(N, P, k, staff, t, dir) {
+  const o = ['<g data-net="1" pointer-events="none">'];
+  const byId = new Map(N.nodes.map(n => [n.id, n])), cam = new Map(P.cams.map(c => [c.id, c]));
+  const L = (a, b, st) => '<path d="M' + (a.x * S).toFixed(1) + ' ' + (a.y * S).toFixed(1) + 'H' + (b.x * S).toFixed(1) + 'V' + (b.y * S).toFixed(1) + '" fill="none" ' + st + ' vector-effect="non-scaling-stroke"/>';
+  const COL = { main: '#333', sw: '#1F4E8C', ext: '#0E7C7B' };
+  if (staff) for (const l of N.links) if (l.kind === 'cam') {
+    const c = cam.get(l.from), n = byId.get(l.to); if (!c || !n) continue;
+    o.push(L(c, n, 'data-net-cable="' + l.from + '" stroke="' + (l.over ? '#b3261e' : COL[n.kind]) + '" stroke-opacity="' + (l.over ? '.95' : '.6') + '" stroke-width="' + (l.over ? 2.4 : 1.6) + '"'));
+  }
+  for (const n of N.nodes) if (n.kind !== 'main') {
+    const fo = n.uplink.media === 'fo';
+    o.push(L(n, N.rack, 'data-net-up="' + n.id + '" stroke="' + (fo ? '#7B2FBE' : COL[n.kind]) + '" stroke-width="4.5"' + (fo ? ' stroke-dasharray="10 6"' : '')));
+  }
+  const box = (x, y, w, h, fill, stroke, txt, attr, dash) => '<g ' + attr + ' transform="translate(' + (x * S).toFixed(1) + ' ' + (y * S).toFixed(1) + ')"><rect x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" rx="' + (3 * k) + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2"' + (dash ? ' stroke-dasharray="5 3"' : '') + ' vector-effect="non-scaling-stroke"/>' +
+    '<text y="' + (h * 0.06).toFixed(1) + '" font-size="' + (h * 0.5).toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-weight="800" font-family="Segoe UI,Arial,sans-serif">' + txt + '</text></g>';
+  for (const n of N.nodes) if (n.kind !== 'main') {
+    const h = 24 * k;
+    o.push(box(n.x, n.y, n.kind === 'ext' ? h * 2.2 : h * 2, h, n.kind === 'ext' ? '#0E7C7B' : '#1F4E8C', '#fff', n.kind === 'ext' ? 'EXT' : 'SW', 'data-net-node="' + n.id + '" data-kind="' + n.kind + '"'));
+  }
+  // the main cabinet: solid when its place is settled (equipment room / confirmed), dashed and labelled while proposed
+  const h = 30 * k;
+  o.push(box(N.rack.x, N.rack.y, h * 2.2, h * 1.3, N.rack.ok ? '#2b2b2b' : '#F48C2C', N.rack.ok ? '#F48C2C' : '#111', 'RACK', 'data-net-rack="' + (N.rack.ok ? 'ok' : 'proposed') + '"', !N.rack.ok));
+  if (!N.rack.ok) o.push('<text x="' + (N.rack.x * S).toFixed(1) + '" y="' + (N.rack.y * S - h * 1.1).toFixed(1) + '" font-size="' + (15 * k).toFixed(1) + '" text-anchor="middle" fill="#8a3d00" font-weight="800" stroke="#fff" stroke-width="3" paint-order="stroke" font-family="Segoe UI,Arial,sans-serif" direction="' + (dir === 'ltr' ? 'ltr' : 'rtl') + '">' + esc(t('netRackProp')) + '</text>');
+  o.push('</g>');
+  return o.join('');
 }

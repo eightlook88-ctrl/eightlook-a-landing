@@ -107,6 +107,7 @@ export function parseProject(obj, C) {
     out.plan.bg = { dataUrl: bg.dataUrl, ratio: num(bg.ratio, 0.05, 20, 1), wm: num(bg.wm, L.bgWidth[0], L.bgWidth[1], W), op: num(bg.op, 0.1, 1, 0.6), show: bg.show !== false };
     // imported plan (2027-01-01): the image's top-left corner relative to the building, in metres. Absent = 0,0.
     if (Number.isFinite(bg.bx) || Number.isFinite(bg.by)) { out.plan.bg.bx = num(bg.bx, -L.bgWidth[1], L.bgWidth[1], 0); out.plan.bg.by = num(bg.by, -L.bgWidth[1] * 20, L.bgWidth[1] * 20, 0); }
+    if (bg.cal === true) out.plan.bg.cal = true;   // N1: the scale came from a line of known length (cable lengths shown)
   }
   const types = C.CAMERA_TYPES;
   const apron = (C.OUTDOOR && C.OUTDOOR.apronM) || 0;
@@ -123,6 +124,9 @@ export function parseProject(obj, C) {
     return cam;
   });
   out.nvr = { x: num(p.nvr && p.nvr.x, 0, W, 1), y: num(p.nvr && p.nvr.y, 0, H, 1) };
+  // N1 (2027-01-02): network design state. Present only once the customer confirmed (or placed) the main cabinet, so a
+  // project without it stays byte-identical. ok = the recorder's place is the cabinet's place.
+  if (p.net && typeof p.net === 'object' && p.net.ok === true) out.net = { ok: true };
   const stt = p.state || {};
   out.state = { userEdited: !!stt.userEdited, autoDone: !!stt.autoDone, nextId: Math.max(Math.round(num(stt.nextId, 1, 1e7, 1)), maxId + 1) };
   // replace any rejected/duplicate ids with fresh ones

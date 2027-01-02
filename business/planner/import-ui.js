@@ -413,6 +413,7 @@ export function openImport(o) {
     const res = RD.toPlan(reading, { building: st.b, rooms: roomsFromCuts(), cams: cams.map(c => ({ x: c.x, y: c.y, dir: c.dir })),
       racks: racksPx(), ents: st.ents.filter(e => e.on) }, m, Infinity);
     res.keys = st.keys.slice(); res.doors = st.doors; res.camType = st.camType;   // phase 2
+    res.cal = !!(st.cal && m > 0 && parseFloat(String(st.calM).replace(',', '.')) > 0);   // N1: scale from a line of known length
     // 2027-01-02: doors read from the inside walls join the entrances (app.js snaps each onto the nearest room edge)
     res.openings = (res.openings || []).concat(st.idoors.filter(q => q.on).map(q => {
       const mid = (q.a + q.b) / 2, len = (q.b - q.a) * m;

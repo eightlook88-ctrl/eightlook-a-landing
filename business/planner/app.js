@@ -16,7 +16,7 @@ import { newProject, parseProject, serializeProject, wrapState, unwrapState, STA
 import { buildMessage, SECTOR_AR } from './engine/message.js';
 import { planMarkup as planMarkupOf, staticPlan as staticPlanOf } from './render/plan-svg.js';
 import { createPlans } from './plans.js';
-import { buildNetwork } from './engine/network.js';
+import { buildNetwork, applyNetwork, devPlaces } from './engine/network.js';
 import { snapshotOf, resultsOf, planTitle } from './engine/plan-link.js';
 import { autoplaceOutdoor, computeOutdoorCoverage, clampToApron, clipToApron, outwardDir, isOut, hasOut } from './engine/outdoor.js';
 
@@ -231,11 +231,14 @@ function cov() {
   else if (R.fast && !U.fast) { dirty = true; return cov(); }
   return R;
 }
-function bom() { return calcBom({ ...P.site, cams: P.cams, nvr: P.nvr }, C); }
+/* acceptance 2027-01-02: ONE source. calcBom gives cameras, recorder, drives and storage; the network design
+ * (engine/network.js) then gives every switch, extender, cable, fibre and the cabinet of the same list, the report's
+ * accessories and the network card. bom() always returns the merged list; b.net is the design it came from. */
+function bom() { const b0 = calcBom({ ...P.site, cams: P.cams, nvr: P.nvr }, C); return applyNetwork(b0, buildNetwork(P, C, b0, { calibrated: netCal() }), C); }
 /* N1 (2027-01-02): network design (engine/network.js). Calibrated = a drawn / sample plan (sizes as typed) or an
  * imported plan scaled by a line of known length; an imported plan scaled by its width only shows no cable lengths. */
 function netCal() { const bg = P.plan.bg; return !(bg && Number.isFinite(bg.bx)) || bg.cal === true; }
-function netOf(b) { return buildNetwork(P, C, b || bom(), { calibrated: netCal() }); }
+function netOf(b) { return (b || bom()).net; }
 // A1: outdoor coverage (null without outdoor cameras), cached by plan geometry + outdoor cameras
 let RO = null, roKey = '';
 function ocov() {
@@ -597,7 +600,7 @@ function endPointer(e) {
     if (r && isExcluded(r, C)) { c.x = d.x0; c.y = d.y0; dirty = true; toast(t('exclNoCam')); }
   }
   if (d.kind === 'nvr' && nvrInPrivacy(P.plan, P.nvr, C)) { P.nvr = { x: d.x0, y: d.y0 }; dirty = true; toast(t('exclNoNvr')); }   // v4
-  if (d.kind === 'nvr' && (P.nvr.x !== d.x0 || P.nvr.y !== d.y0)) P.net = { ok: true };   // N1: placed by hand = confirmed
+  if (d.kind === 'nvr' && (P.nvr.x !== d.x0 || P.nvr.y !== d.y0)) { P.net = { ok: true }; P.net.dev = devPlaces(netOf()); }   // N1: placed by hand = confirmed
   if (['cam', 'dir', 'fov', 'range', 'nvr'].includes(d.kind)) { P.state.userEdited = true; changed(); if (d.kind !== 'nvr') announceCoverage(); }
   if (d.kind === 'pan') save();
   scheduleRender();
@@ -1005,6 +1008,7 @@ $('chkNet').addEventListener('change', function () { U.net = this.checked; sched
 $('netCard').addEventListener('click', e => {
   const a = e.target.closest('[data-net]'); if (!a) return;
   if (a.dataset.net === 'confirm') netConfirm();
+  else if (a.dataset.net === 'redo') netRedo();
   else if (a.dataset.net === 'move') { U.net = true; $('chkNet').checked = true; go(3); toast(t('netRackMoveHelp')); }
 });
 
@@ -1345,9 +1349,12 @@ function eqRows(b) {
       case 'cam': return [t('eq_cam', { t: t('cam_' + r.type) }), r.qty, t('camSpec', { r: r.res, f: r.fovMin === r.fovMax ? r.fovMin : r.fovMin + '–' + r.fovMax })];
       case 'nvr': return [t('eq_nvr'), r.qty, t('nvrSpec', { c: r.ch, b: r.bays })];
       case 'hdd': return [t('eq_hdd'), r.qty, t('hddSpec', { s: r.sizeTb }) + (r.overflow ? ' · ' + t('hddOverflow') : '')];
-      case 'poe': return [t('eq_poe'), r.qty, t('poeSpec', { p: r.ports, w: r.budgetW })];
-      case 'cable': return [t('eq_cable'), r.qty, t('cableSpec', { m: fmt(r.meters), b: r.qty, x: r.boxM })];
-      case 'rack': return [t('eq_rack'), r.qty, t('rackSpec')];
+      case 'poe': return [t(r.role === 'edge' ? 'eq_poeEdge' : r.role === 'floor' ? 'eq_poeFloor' : 'eq_poe'), r.qty, t('poeSpec', { p: r.ports, w: r.budgetW })];
+      case 'ext': return [t('eq_ext'), r.qty, t('extSpec')];
+      case 'edgeBox': return [t('eq_edgeBox'), r.qty, t('edgeBoxSpec', { u: r.u })];
+      case 'fiber': return [t('eq_fiber'), r.qty, r.meters === null ? t('fiberSpecNoM') : t('fiberSpec', { m: fmt(r.meters) })];
+      case 'cable': return [t('eq_cable'), r.meters === null ? '—' : r.qty, r.meters === null ? t('cableSpecNoCal') : t('cableSpec', { m: fmt(r.meters), b: r.qty, x: r.boxM })];
+      case 'rack': return [t('eq_rack'), r.qty, r.units ? t('rackSpecNet', { u: r.units, va: r.va }) : t('rackSpec')];
       case 'monitor': return [t('eq_monitor'), r.qty, t('monitorSpec')];
       default: return [r.item, r.qty, ''];
     }
@@ -1393,14 +1400,14 @@ function renderResults() {
 }
 
 /* phase 2: detailed report (engine/report.js): accessories, camera schedule, blind spots, points to confirm */
-function reportOf(b) { return calcReport({ cams: P.cams, nvr: P.nvr, floors: P.site.floors, plan: P.plan }, C, b); }
+function reportOf(b) { return calcReport({ cams: P.cams, nvr: P.nvr, floors: P.site.floors, plan: P.plan }, C, b, b.net); }
 function accRowsHtml(A) {
   const row = a => {
     switch (a.item) {
       case 'rj45': return [t('acc_rj45'), a.qty, t('acc_rj45S')];
       case 'patch': return [t('acc_patch'), a.qty, t('acc_patchS')];
       case 'panel': return [t('acc_panel'), a.qty, t('acc_panelS', { p: a.ports })];
-      case 'conduit': return [t('acc_conduit'), a.qty, t('acc_conduitS', { m: fmt(a.meters), s: a.stickM })];
+      case 'conduit': return [t('acc_conduit'), a.meters === null ? '—' : a.qty, a.meters === null ? t('acc_conduitNoCal') : t('acc_conduitS', { m: fmt(a.meters), s: a.stickM })];
       case 'jbox': return [t('acc_jbox'), a.qty, t('acc_jboxS')];
       case 'bracket': return [t('acc_bracket'), a.qty, t('acc_bracketS')];
       case 'ups': return [t('acc_ups'), a.qty, t('acc_upsS', { va: fmt(a.va), w: fmt(a.loadW) })];
@@ -1414,7 +1421,7 @@ function accRowsHtml(A) {
 }
 function schedHtml(A) {
   return '<thead><tr><th>' + esc(t('sNo')) + '</th><th>' + esc(t('sType')) + '</th><th>' + esc(t('sWhere')) + '</th><th>' + esc(t('sFrom')) + '</th><th>' + esc(t('sDir')) + '</th><th>' + esc(t('sFov')) + '</th><th>' + esc(t('sRange')) + '</th><th>' + esc(t('sRes')) + '</th><th>' + esc(t('sLens')) + '</th><th>' + esc(t('sRun')) + '</th></tr></thead><tbody>' +
-    A.cams.map(c => '<tr data-from="' + c.from + '"' + (c.long ? ' class="long"' : '') + '><td class="n">' + c.n + '</td><td>' + esc(t('cam_' + c.type)) + '</td><td>' + esc(c.out ? t('outsideTag') : c.room ? roomLabel(c.room) : '—') + '</td><td>' + esc(t(c.from === 'plan' ? 'fromPlan' : 'fromNew')) + '</td><td class="arr">' + c.arrow + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + (c.lens === null ? '—' : fmt(c.lens, 1) + ' ' + esc(t('u_mm'))) + '</td><td>' + c.runM + ' ' + esc(t('u_m')) + (c.long ? ' · ' + esc(t('longRun')) : '') + '</td></tr>').join('') + '</tbody>';
+    A.cams.map(c => '<tr data-from="' + c.from + '"' + (c.long ? ' class="long"' : '') + '><td class="n">' + c.n + '</td><td>' + esc(t('cam_' + c.type)) + '</td><td>' + esc(c.out ? t('outsideTag') : c.room ? roomLabel(c.room) : '—') + '</td><td>' + esc(t(c.from === 'plan' ? 'fromPlan' : 'fromNew')) + '</td><td class="arr">' + c.arrow + '</td><td>' + c.fov + '°</td><td>' + fmt(c.range, 1) + ' ' + esc(t('u_m')) + '</td><td>' + c.res + ' ' + esc(t('u_mp')) + '</td><td>' + (c.lens === null ? '—' : fmt(c.lens, 1) + ' ' + esc(t('u_mm'))) + '</td><td>' + (c.runM === null ? '—' : c.runM + ' ' + esc(t('u_m'))) + (c.long ? ' · ' + esc(t('longRun')) : '') + '</td></tr>').join('') + '</tbody>';
 }
 // 2027-01-02: actual coverage of each area (same grid as the headline figure; private areas are not counted)
 function areaCovHtml(rc) {
@@ -1442,7 +1449,7 @@ function paintReport(b, rc) {
   const A = reportOf(b);
   $('accTable').innerHTML = accRowsHtml(A);
   $('accNotes').textContent = t('accNote');
-  $('schedSum').textContent = t('schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun });
+  $('schedSum').textContent = t(A.maxRun === null ? 'schedSumNoCal' : 'schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun });
   $('schedTable').innerHTML = schedHtml(A);
   $('zonesRes').innerHTML = areaCovHtml(rc) + zonesHtml(rc);
   const cf = confirmItems(A, rc);
@@ -1458,23 +1465,33 @@ function netName(n, N) {
   const i = N.nodes.filter(x => x.kind === n.kind).indexOf(n) + 1;
   return t(n.kind === 'ext' ? 'netExtN' : 'netSwN', { n: i });
 }
-function paintNet(b) {
-  const el = $('netCard'); if (!el) return;
-  if (!P.cams.length) { el.hidden = true; el.innerHTML = ''; return; }
-  const N = netOf(b), R = N.rec, edge = N.nodes.filter(n => n.kind === 'sw'), ext = N.nodes.filter(n => n.kind === 'ext');
+function netSumList(b) {
+  const N = b.net, R = N.rec, edge = N.nodes.filter(n => n.kind === 'sw'), ext = N.nodes.filter(n => n.kind === 'ext');
   const fo = N.nodes.filter(n => n.kind !== 'main' && n.uplink.media === 'fo').length;
-  const h = ['<h3>' + esc(t('netTitle')) + '</h3>'];
-  if (!N.rack.ok) h.push('<div class="net-rack" data-net-pending="1" role="status"><p>' + esc(t('netRackQ')) + '</p><div class="row"><button class="btn pri sm" type="button" data-net="confirm">' + esc(t('netRackConfirm')) + '</button><button class="btn ghost sm" type="button" data-net="move">' + esc(t('netRackMove')) + '</button></div></div>');
-  else h.push('<p class="help small" data-net-rack-ok="1">' + esc(t(N.rack.src === 'room' ? 'netRackRoom' : 'netRackUser')) + '</p>');
   const sum = [t('netSumMain', { n: N.nodes[0].cams.length })];
   const one = (k, n) => t(n === 1 ? k + '1' : k, { n });
   if (edge.length) sum.push(one('netSumEdge', edge.length));
   if (ext.length) sum.push(one('netSumExt', ext.length));
   if (fo) sum.push(one('netSumFo', fo));
   sum.push(t('netSumRec', { ch: R.ch * R.qty, free: R.free, q: R.hddQty, tb: R.hddTb, d: P.site.days }));
-  // the devices list above still counts every cable straight to the recorder (unchanged until the report phase): say so
-  if (N.cable) { const cu = N.cable.camM + N.cable.cuUpM; sum.push(t('netSumCable', { m: fmt(cu) }) + (N.cable.foUpM ? ' ' + t('netSumFoM', { m: fmt(N.cable.foUpM) }) : '') + (b.cableM > cu ? ' ' + t('netSumVsList', { old: fmt(b.cableM) }) : '')); }
+  if (N.floors > 1) sum.push(t('netSumFloors', { n: N.floors }));
+  // the same figures as the equipment list (one source): copper = camera cables + copper links, fibre its own row
+  const fib = b.rows.find(r => r.item === 'fiber');
+  if (N.cal) sum.push(t('netSumCable', { m: fmt(b.cableM) }) + (fib && fib.meters ? ' ' + t('netSumFoM', { m: fmt(fib.meters) }) : ''));
   else sum.push(t('netNoCal'));
+  return sum;
+}
+/* the warnings a reader may see: customers only the cabinet / calibration / draft notes and real conflicts */
+function netWarnFor(N) { return N.warn.filter(w => NET_STAFF || w.lvl === 'e' || NET_CUST_WARN.has(w.key)); }
+function netWarnText(N, w) { return t('netLvl_' + w.lvl) + ' ' + t(w.key, w.p.id ? { ...w.p, id: netName(N.nodes.find(n => n.id === w.p.id), N) } : w.p); }
+function paintNet(b) {
+  const el = $('netCard'); if (!el) return;
+  if (!P.cams.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const N = netOf(b), R = N.rec;
+  const h = ['<h3>' + esc(t('netTitle')) + '</h3>'];
+  if (!N.rack.ok) h.push('<div class="net-rack" data-net-pending="1" role="status"><p>' + esc(t('netRackQ')) + '</p><div class="row"><button class="btn pri sm" type="button" data-net="confirm">' + esc(t('netRackConfirm')) + '</button><button class="btn ghost sm" type="button" data-net="move">' + esc(t('netRackMove')) + '</button></div></div>');
+  else h.push('<p class="help small" data-net-rack-ok="1">' + esc(t(N.rack.src === 'room' ? 'netRackRoom' : 'netRackUser')) + (P.net && P.net.dev ? ' <button class="btn ghost sm" type="button" data-net="redo">' + esc(t('netRedo')) + '</button>' : '') + '</p>');
+  const sum = netSumList(b);
   h.push('<ul class="net-sum" id="netSum">' + sum.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>');
   const W = N.warn.filter(w => NET_STAFF || w.lvl === 'e' || NET_CUST_WARN.has(w.key));
   if (W.length) h.push('<h4>' + esc(t('netWarnT')) + '</h4><ul class="net-warn" id="netWarn">' + W.map(w => '<li data-lvl="' + w.lvl + '" data-key="' + w.key + '"><b>' + esc(t('netLvl_' + w.lvl)) + '</b> ' + esc(t(w.key, w.p.id ? { ...w.p, id: netName(N.nodes.find(n => n.id === w.p.id), N) } : w.p)) + '</li>').join('') + '</ul>');
@@ -1487,7 +1504,9 @@ function paintNet(b) {
         (n.kind === 'main' ? '—' : esc(t(n.uplink.media === 'fo' ? 'netFo' : 'netCu')) + ' · ' + m(n.uplink.m)) + '</td></tr>').join('') + '</tbody></table></div>');
     h.push('<p class="help small" id="netCab">' + esc(t('netCab', { u: N.cab.u, t: N.cab.tierU, va: N.cab.upsVA, w: N.cab.loadW })) + ' ' + esc(N.cab.items.map(it => (it.qty > 1 ? it.qty + ' × ' : '') + t('cb_' + it.k)).join(t('listSep'))) + '</p>');
     if (N.cable) h.push('<p class="help small" id="netCable">' + esc(t('netCableDet', { cam: fmt(N.cable.camM), up: fmt(N.cable.cuUpM), fo: fmt(N.cable.foUpM), l: fmt(N.cable.longest) })) + '</p>');
-    h.push('<h4>' + esc(t('netBoqT')) + '</h4><div class="tscroll"><table class="tbl" id="netBoq"><tbody>' + N.boq.map(x => '<tr data-boq="' + x.k + '"><td>' + esc(t('nb_' + x.k + (x.k === 'foCable' && x.m === null ? 'NoM' : ''), { u: x.u, ports: x.ports, w: x.w, va: x.va, m: x.m === null || x.m === undefined ? '' : fmt(x.m) })) + '</td><td>' + x.qty + '</td></tr>').join('') + '</tbody></table></div>');
+    const rd = R.raid5 ? t('netRaid5', { u: fmt(R.raid5.usableTb), d: R.raid5.days }) + (R.raid6 ? ' ' + t('netRaid6', { u: fmt(R.raid6.usableTb), d: R.raid6.days }) : '') : t('netRaidNo');
+    h.push('<p class="help small" id="netRec">' + esc(t('netRecDet', { raw: fmt(R.rawTb), need: fmt(R.needTb, 1), d: R.daysRaw, mbps: fmt(R.mbps) }) + ' ' + rd) + '</p>');
+    h.push('<p class="help small">' + esc(t('netOneList')) + '</p>');
     h.push('<p class="help small">' + esc(t('netAssume')) + '</p></details>');
   }
   el.innerHTML = h.join(''); el.hidden = false;
@@ -1495,7 +1514,14 @@ function paintNet(b) {
 function netConfirm() {
   const N = netOf(); if (N.rack.ok) return;
   P.nvr = { x: N.rack.x, y: N.rack.y }; P.net = { ok: true };
+  P.net.dev = devPlaces(netOf());          // the edge devices are fixed where the design put them (saved with the project)
   changed(); renderResults(); toast(t('netRackDone'));
+}
+/* the edge devices back to the automatic places for the current cameras (keeps the confirmed cabinet) */
+function netRedo() {
+  if (!P.net || !P.net.ok) return;
+  P.net = { ok: true }; P.net.dev = devPlaces(netOf());
+  changed(); renderResults(); scheduleRender(); toast(t('netRedoDone'));
 }
 
 /* ------------------------------------------------------------------ send (WhatsApp line 42) */
@@ -1574,7 +1600,9 @@ function renderReport() {
     (P.site.floors > 1 ? '<p class="help small">' + esc(t('floorsNote', { n: P.site.floors })) + '</p>' : '') +
     '<h2>' + esc(t('rEq')) + '</h2><table class="tbl">' + eqTableHtml(b) + '</table>' +
     '<h2>' + esc(t('accTitle')) + '</h2><table class="tbl">' + accRowsHtml(A) + '</table><p class="help small">' + esc(t('accNote')) + '</p>' +
-    '<h2>' + esc(t('schedTitle')) + '</h2><p class="help small">' + esc(t('schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun })) + '</p><table class="tbl sched">' + schedHtml(A) + '</table>' +
+    (b.net && P.cams.length ? '<h2>' + esc(t('netTitle')) + '</h2><ul class="net-sum">' + netSumList(b).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
+      '<ul class="net-warn">' + netWarnFor(b.net).map(w => '<li data-lvl="' + w.lvl + '">' + esc(netWarnText(b.net, w)) + '</li>').join('') + '</ul>' : '') +
+    '<h2>' + esc(t('schedTitle')) + '</h2><p class="help small">' + esc(t(A.maxRun === null ? 'schedSumNoCal' : 'schedSum', { n: A.cams.length, p: A.byFrom.plan, x: A.byFrom.new, r: A.maxRun })) + '</p><table class="tbl sched">' + schedHtml(A) + '</table>' +
     areaCovHtml(rc) + zonesHtml(rc) + (cfl.length ? '<h2>' + esc(t('confirmT')) + '</h2><ul class="cfl">' + cfl.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
     '<h2>' + esc(t('rStorage')) + '</h2><p class="formula">' + esc(t('formulaText')) + '</p><table class="tbl calc">' + calcTableHtml(b) + '</table>' +
     '<h2>' + esc(t('rNext')) + '</h2><p>' + esc(t('rNextText')) + '</p>' +

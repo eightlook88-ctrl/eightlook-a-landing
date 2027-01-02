@@ -204,3 +204,19 @@ Not in N1 (later phases, each needs owner approval):
 - catalogue models.
 
 Existing BOM, report, message and cable figures are untouched.
+
+### N1 acceptance (2027-01-02): one source for the list, the report and the card
+- Before: `calcBom` ran every cable straight to `P.nvr` (the old default spot) and `calcReport` added one extender per
+  run over 90 m, while the network card routed through edge switches: two different totals (A 4,700 m + 28 extenders vs
+  2,385 m; B 5,020 m + 29 extenders vs 2,420 m).
+- Now `bom()` = `applyNetwork(calcBom(...), buildNetwork(...))`: switches (main / floor / edge), extenders, edge boxes,
+  fibre, copper metres and the cabinet/UPS come from the design; `calcReport(..., b, b.net)` takes runs, panels,
+  conduit from the same design; cabinet/UPS/extenders are no longer repeated in the accessories. The card shows `b.cableM`.
+- Ports: main = its cameras + one per edge device + recorder + floor risers; edge = cameras + uplink; PoE per port
+  (extender feed = cameras + loss, limit 30 W) with a 25% budget margin.
+- Storage: raw drives, RAID 5 / RAID 6 usable and days (note when RAID 5 would fall short), recorder bitrate (staff).
+- Floors: indoor parts repeated per floor (as the recorder counts them), outdoor once, a floor switch per upper floor.
+- Saved places: `P.net.dev` (edge devices + their cameras) written on confirm / NVR drag, parsed by project.js,
+  reopened unchanged; "re-place automatically" button for staff and customers.
+- Customer view: summary + warnings for the cabinet / calibration / draft only; the printed report carries the same
+  summary, never the staff details (ports, PoE, RAID, per-device links).

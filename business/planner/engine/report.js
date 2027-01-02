@@ -29,26 +29,32 @@ export function dirArrow(deg) { return ARROWS[Math.round((((deg % 360) + 360) % 
 /**
  * @param {{cams:Array, nvr:{x:number,y:number}, floors:number, plan:{rooms:Array}}} p  project-like input
  * @param {object} C constants
- * @param {object} b result of calcBom (same project)
+ * @param {object} b result of calcBom (same project), after applyNetwork when N is given
+ * @param {object} [N] network design (engine/network.js). Acceptance 2027-01-02: when given, every cable length, long
+ *   run, extender, patch panel, UPS and cabinet size comes from it (one source with the equipment list); without it
+ *   the report works as before (straight runs to the recorder).
  */
-export function calcReport(p, C, b) {
+export function calcReport(p, C, b, N) {
+  const link = N ? new Map(N.links.filter(l => l.kind === 'cam').map(l => [l.from, l])) : null;
   const floors = p.floors || 1, perCam = c => (c.out === true ? 1 : floors);
   const rooms = (p.plan && p.plan.rooms) || [];
   // camera schedule (the drawn floor; a multi-floor project repeats it per floor)
   const cams = p.cams.map((c, i) => {
-    const runM = (Math.abs(c.x - p.nvr.x) + Math.abs(c.y - p.nvr.y) + C.CABLE_VERTICAL_M) * C.CABLE_WASTE;
+    const L = link && link.get(c.id);
+    const runM = L ? L.raw : (Math.abs(c.x - p.nvr.x) + Math.abs(c.y - p.nvr.y) + C.CABLE_VERTICAL_M) * C.CABLE_WASTE;
     const lens = lensMm(c.fov, C);
     return {
       n: i + 1, id: c.id, type: c.type, out: c.out === true, from: c.from === 'plan' ? 'plan' : 'new',
       room: c.out === true ? null : roomAt(rooms, c.x, c.y), dir: c.fov >= 360 ? null : c.dir, arrow: c.fov >= 360 ? '◎' : dirArrow(c.dir),
       fov: c.fov, range: c.range, res: c.res, lens: lens === null ? null : Math.round(lens * 10) / 10,
-      identM: Math.round(doriDist(c, C.DORI_PPM.i, C) * 10) / 10, runM: Math.round(runM), long: runM > ACC.maxRunM
+      identM: Math.round(doriDist(c, C.DORI_PPM.i, C) * 10) / 10, runM: N && !N.cal ? null : Math.round(runM), long: L ? L.over !== '' : runM > ACC.maxRunM, dev: L ? L.to : null
     };
   });
   const total = b.total;
   const nOut = p.cams.filter(c => c.out === true).length;
   const nBulletIn = p.cams.filter(c => c.out !== true && c.type === 'bullet').reduce((s, c) => s + perCam(c), 0);
   const longN = cams.filter(c => c.long).reduce((s, c) => s + perCam(p.cams[c.n - 1]), 0);
+  if (N) return netReport(p, C, b, N, cams, total, nOut, nBulletIn, longN);
   const conduitM = Math.ceil(b.cableM * ACC.conduitShare / ACC.conduitStickM) * ACC.conduitStickM;
   const panels = total ? Math.ceil(total / ACC.patchPanelPorts) : 0;
   // power backup: cameras (PoE) + recorder(s) + switch(es) + monitor
@@ -73,3 +79,24 @@ export function calcReport(p, C, b) {
   const byFrom = { plan: cams.filter(c => c.from === 'plan').length, new: cams.filter(c => c.from === 'new').length };
   return { cams, acc, byFrom, longN, loadW, upsVA, upsN, rackU, usedU, conduitM, panels, maxRun: cams.reduce((m, c) => Math.max(m, c.runM), 0) };
 }
+
+/* Acceptance 2027-01-02: the accessories from the network design, each item once. The cabinet, its UPS, the switches
+ * and the PoE extenders are rows of the equipment list (bom.js + applyNetwork), so they are not repeated here. */
+function netReport(p, C, b, N, cams, total, nOut, nBulletIn, longN) {
+  const floors = N.floors, mult = inner => (inner ? floors : 1);
+  const ups = N.links.filter(l => l.kind === 'up'), upN = ups.reduce((s, l) => s + mult(l.inner), 0), cuUpN = ups.filter(l => l.media === 'cu').reduce((s, l) => s + mult(l.inner), 0);
+  const conduitM = N.cal ? Math.ceil(b.cableM * ACC.conduitShare / ACC.conduitStickM) * ACC.conduitStickM : null;
+  const panels = N.totals.pp;
+  const acc = total ? [
+    { item: 'rj45', qty: Math.ceil((total + cuUpN) * ACC.rj45PerCam * (1 + ACC.spare)) },
+    { item: 'patch', qty: Math.ceil((total + b.nvrN + upN * 2) * (1 + ACC.spare)) },
+    { item: 'panel', qty: panels, ports: ACC.patchPanelPorts },
+    { item: 'conduit', qty: conduitM === null ? null : conduitM / ACC.conduitStickM, meters: conduitM, stickM: ACC.conduitStickM },
+    nOut ? { item: 'jbox', qty: nOut } : null,
+    nBulletIn ? { item: 'bracket', qty: nBulletIn } : null
+  ].filter(Boolean) : [];
+  const byFrom = { plan: cams.filter(c => c.from === 'plan').length, new: cams.filter(c => c.from === 'new').length };
+  return { cams, acc, byFrom, longN, loadW: N.cab.loadW, upsVA: N.cab.upsVA, upsN: 1, rackU: N.cab.tierU, usedU: N.cab.u, conduitM, panels,
+    maxRun: N.cal ? cams.reduce((m, c) => Math.max(m, c.runM || 0), 0) : null, net: true };
+}
+

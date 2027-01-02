@@ -4,20 +4,28 @@
  * no models: generic components only, described by keys the UI localises (like bom.js and report.js).
  *
  * The figures in NET are EightLook PLANNING ASSUMPTIONS approved by the owner as a starting point (2027-01-02), not a
- * technical approval and not product specifications. They live here, not in constants.js, so constantsVersion and every
- * existing figure (cameras, coverage, storage, BOM, report, WhatsApp message) stay unchanged. A later catalogue (Odoo /
- * approved price list) replaces the generic tiers with real models without changing this file's outputs' shape.
+ * technical approval and not product specifications. They live here, not in constants.js, so constantsVersion and the
+ * camera / coverage / storage figures stay unchanged. A later catalogue (Odoo / approved price list) replaces the
+ * generic tiers with real models without changing this file's outputs' shape.
+ *
+ * ONE SOURCE (acceptance 2027-01-02): applyNetwork(bom, N) replaces the switch, cable and cabinet rows of the equipment
+ * list with this design (main / floor / edge switches, PoE extenders, edge boxes, fibre links, copper metres, cabinet U
+ * and UPS VA), and report.js takes its runs, extenders-free accessories, panels and conduit from the same N. Every
+ * camera has exactly one cable (to its switch or extender); the copper total = camera cables + copper uplinks, fibre
+ * is its own row; nothing is listed twice.
  *
  * Output shape (buildNetwork):
  *   rack    { x, y, ok, src: 'room' | 'user' | 'proposed', room }   the main cabinet (recorder, main switch…)
  *   nodes   [{ id, kind: 'main' | 'sw' | 'ext', x, y, cams: [camId], tier, portsUsed, portsFree, needW, budgetW,
- *              uplink: { media: 'cu' | 'fo', m } | null }]
- *   links   [{ from, to, kind: 'cam' | 'up', media: 'cu' | 'fo', m, over: 'link' | 'channel' | '' }]   m = null uncalibrated
- *   rec     { qty, ch, used, free, hddQty, hddTb, tb, days, overflow }
- *   cab     { items: [{ k, qty, u }], u, tierU, upsVA, loadW }   cabinet contents (main cabinet only)
- *   cable   { camM, cuUpM, foUpM, longest } | null when uncalibrated
- *   boq     [{ k, qty, ... }]   network items for the bill of quantities (generic)
- *   warn    [{ lvl: 'e' | 'w' | 'i', key, p }]   'e' = blocks the final report, 'w' = check, 'i' = note */
+ *              feedW (ext), fixed (saved place), uplink: { media: 'cu' | 'fo', m } | null }]
+ *   links   [{ from, to, kind: 'cam' | 'up', media, raw, m, over: 'link' | 'channel' | '', out, inner }]   m = null uncalibrated
+ *   rec     { qty, ch, used, free, hddQty, hddTb, tb, needTb, rawTb, days, daysRaw, raid5, raid6, mbps, overflow }
+ *   cab     { items: [{ k, qty, u }], u, tierU, upsVA, loadW, pp }   cabinet contents (main cabinet only)
+ *   cable   { camM, cuUpM, foUpM, longest } | null when uncalibrated (one floor, as drawn)
+ *   totals  { main, floorSw, edge, ext, foLinks, edgeBoxes, risers, camRaw, cuUpRaw, foUpRaw, cuRaw, pp }   all floors
+ *   warn    [{ lvl: 'e' | 'w' | 'i', key, p }]   'e' = blocks the final report, 'w' = check, 'i' = note
+ * Saved places: P.net.dev = devPlaces(N) = [{ k, x, y, cams }] keeps every edge device (and its cameras) where it was
+ * confirmed; a camera moved out of reach, or a new far camera, gets a new device without moving the saved ones. */
 import { roomAt, isExcluded } from './geometry.js';
 import { ACC } from './report.js';
 
@@ -35,7 +43,8 @@ export const NET = Object.freeze({
   extLossW: 3,             // the extender's own draw, taken from the feeding port
   swW: 30,                 // switch own draw (excluding PoE), as report.js ACC.switchW
   nvrU: Object.freeze({ 4: 1, 8: 1, 16: 1, 32: 2, 64: 2 }),
-  ppPorts: 24, edgeBoxU: 6
+  ppPorts: 24, edgeBoxU: 6,
+  portW: 30               // the most one PoE+ port gives (802.3at class 4, generic)
 });
 const EQUIP_ROOM = 'r_server';
 const NEAR_ROOMS = ['r_office', 'r_reception'];     // secure, staffed rooms preferred for a proposed cabinet
@@ -91,18 +100,39 @@ const tierFor = (ports, needW) => NET.tiers.find(t => t[0] >= ports && t[1] >= n
  * @param {{plan, cams, nvr, net?, site}} p   project-like input
  * @param {object} C constants
  * @param {object} b result of calcBom (recorder channels, drives, storage)
- * @param {{calibrated?: boolean}} [o]  false = the plan's scale is not known: no cable lengths
+ * @param {{calibrated?: boolean}} [o]  false = the plan's scale is not known: no cable lengths shown
  */
 export function buildNetwork(p, C, b, o) {
   const cal = !(o && o.calibrated === false);
+  const floors = Math.max(1, Math.round((p.site && p.site.floors) || p.floors || 1)), F = floors - 1;
   const W = [], warn = (lvl, key, prm) => W.push({ lvl, key, p: prm || {} });
   const rack = rackOf(p, C), camW = c => C.CAMERA_TYPES[c.type].poeW;
   const cams = p.cams.slice();
-  // 1. cameras within the copper link of the cabinet hang on the main switch; the rest form edge groups
+  // 1. cameras within the copper link of the cabinet hang on the main switch; the rest go to edge devices
   const near = [], far = [];
   for (const c of cams) (runM(c, rack, C) <= NET.linkM ? near : far).push(c);
   const groups = [];
   let left = far.slice();
+  // 1a. edge devices whose place was saved (net.dev, stored when the cabinet was confirmed): a far camera joins the
+  //     nearest one within the copper link; the places never move by themselves, empty ones are dropped
+  const fixed = p.net && Array.isArray(p.net.dev) ? p.net.dev : [];
+  if (fixed.length) {
+    const gs = fixed.map(d => ({ at: { x: d.x, y: d.y }, cams: [], fixed: true }));
+    // first the saved links (a camera stays on its device while it is within the copper link of it)
+    const rest = [];
+    for (const c of far) {
+      const g = gs.find((q, i) => Array.isArray(fixed[i].cams) && fixed[i].cams.includes(c.id));
+      if (g && runM(c, g.at, C) <= NET.linkM && g.cams.length < NET.maxPerEdge) g.cams.push(c); else rest.push(c);
+    }
+    for (const c of rest) {
+      let best = null;
+      for (const g of gs) { const m = runM(c, g.at, C); if (m <= NET.linkM && g.cams.length < NET.maxPerEdge && (!best || m < best.m)) best = { g, m }; }
+      if (best) best.g.cams.push(c);
+    }
+    for (const g of gs) if (g.cams.length) groups.push(g);
+    left = far.filter(c => !gs.some(g => g.cams.includes(c)));
+  }
+  // 1b. the rest: grouped from the farthest camera, the device at the group's median on the nearest wall
   while (left.length) {
     const seed = left.reduce((a, c) => runM(c, rack, C) > runM(a, rack, C) ? c : a);
     let g = left.filter(c => runM(c, seed, C) <= NET.linkM * NET.groupFrac).sort((a, c) => runM(a, seed, C) - runM(c, seed, C)).slice(0, NET.maxPerEdge);
@@ -112,39 +142,46 @@ export function buildNetwork(p, C, b, o) {
     if (!g.length) { g = [seed]; at = toWall({ x: seed.x, y: seed.y }, p.plan); }
     groups.push({ at, cams: g }); left = left.filter(c => !g.includes(c));
   }
-  // 2. each group: PoE extender (small, in reach, low power) or an edge switch; uplink copper within the link, else fibre.
-  // An extender sits on the cable route from the cabinet, where its copper link stays within the limit (~95% of it),
-  // and is used only when every camera it serves is then within the link too (otherwise an edge switch + fibre).
+  // 2. each group: PoE extender (1-2 low-power cameras, copper within the link on both sides) or an edge switch.
+  //    An automatic extender sits on the cable route from the cabinet (~95% of the link); a saved place stays put.
   const nodes = [{ id: 'n0', kind: 'main', x: rack.x, y: rack.y, cams: near.map(c => c.id) }];
   groups.forEach((g, i) => {
     const need = g.cams.reduce((s, c) => s + camW(c), 0);
     let up = runM(g.at, rack, C), ext = false;
-    if (g.cams.length <= NET.extMaxCams && need <= NET.extBudgetW) {
+    if (g.cams.length <= NET.extMaxCams && need <= NET.extBudgetW && need + NET.extLossW <= NET.portW) {
       const mid = { x: g.cams.reduce((s, c) => s + c.x, 0) / g.cams.length, y: g.cams.reduce((s, c) => s + c.y, 0) / g.cams.length };
       const reach = NET.linkM * 0.95 / C.CABLE_WASTE - C.CABLE_VERTICAL_M;
-      const at = up <= NET.linkM ? g.at : alongRoute(rack, mid, reach);
+      // on the building (a saved place is read back clamped to it, so it must not change on reopening)
+      const rt = alongRoute(rack, mid, reach), inB = q => ({ x: Math.min(Math.max(q.x, 0), p.plan.W), y: Math.min(Math.max(q.y, 0), p.plan.H) });
+      const at = g.fixed || up <= NET.linkM ? g.at : inB(rt);
       if (g.cams.every(c => runM(c, at, C) <= NET.linkM) && runM(at, rack, C) <= NET.linkM) { ext = true; g.at = at; up = runM(at, rack, C); }
     }
-    nodes.push({ id: 'n' + (i + 1), kind: ext ? 'ext' : 'sw', x: +g.at.x.toFixed(2), y: +g.at.y.toFixed(2), cams: g.cams.map(c => c.id),
+    nodes.push({ id: 'n' + (i + 1), kind: ext ? 'ext' : 'sw', x: +g.at.x.toFixed(2), y: +g.at.y.toFixed(2), cams: g.cams.map(c => c.id), fixed: !!g.fixed,
       uplink: { media: up <= NET.linkM ? 'cu' : 'fo', m: cal ? Math.round(up) : null }, needW: need, _up: up });
   });
-  if (nodes.some(n => n.kind === 'sw' && n.cams.length <= NET.extMaxCams)) warn('w', 'nw_smallEdge', { n: nodes.filter(n => n.kind === 'sw' && n.cams.length <= NET.extMaxCams).length });
-  // 3. ports and PoE per switch (the main switch also feeds copper uplinks and the extenders' cameras)
-  const byId = new Map(cams.map(c => [c.id, c]));
+  const small = nodes.filter(n => n.kind === 'sw' && n.cams.length <= NET.extMaxCams).length;
+  if (small) warn('w', 'nw_smallEdge', { n: small });
+  // 3. ports and PoE. Every uplink takes a port at both ends (copper port, or an SFP / media converter for fibre).
+  const byId = new Map(cams.map(c => [c.id, c])), isIn = id => byId.get(id).out !== true;
   for (const n of nodes) {
-    if (n.kind === 'ext') { n.tier = null; n.portsUsed = n.cams.length; n.budgetW = NET.extBudgetW; continue; }
+    if (n.kind === 'ext') {
+      n.tier = null; n.portsUsed = n.cams.length; n.budgetW = NET.extBudgetW; n.feedW = n.needW + NET.extLossW;
+      if (n.feedW > NET.portW) warn('e', 'nw_portW', { id: n.id, w: n.feedW, max: NET.portW });
+      continue;
+    }
     if (n.kind === 'sw') {
       n.needW = n.cams.reduce((s, id) => s + camW(byId.get(id)), 0);
-      const ports = n.cams.length + (n.uplink.media === 'cu' ? 1 : 0);
+      const ports = n.cams.length + 1;
       const t = tierFor(ports + NET.spare, n.needW) || NET.tiers[NET.tiers.length - 1];
       n.tier = t[0]; n.budgetW = t[1]; n.portsUsed = ports; n.portsFree = t[0] - ports;
       if (ports > t[0]) warn('e', 'nw_ports', { id: n.id, used: ports, ports: t[0] });
       if (n.needW * NET.poeMargin > t[1]) warn('e', 'nw_poe', { id: n.id, need: Math.round(n.needW * NET.poeMargin), budget: t[1] });
       continue;
     }
-    // main: own cameras + copper uplinks (edge switches and extenders) + the recorder's port; fibre uplinks take SFP/media converters
-    const ext = nodes.filter(x => x.kind === 'ext'), cuUp = nodes.filter(x => x.kind === 'sw' && x.uplink.media === 'cu').length;
-    const ports = n.cams.length + cuUp + ext.length + 1;
+    // main: its cameras + one port per edge device (switch or extender, copper or fibre) + the recorder + one riser per
+    // upper floor; PoE: its cameras + what each extender draws through its port
+    const edges = nodes.filter(x => x.kind !== 'main'), ext = edges.filter(x => x.kind === 'ext');
+    const ports = n.cams.length + edges.length + 1 + F;
     n.needW = n.cams.reduce((s, id) => s + camW(byId.get(id)), 0) + ext.reduce((s, x) => s + x.needW + NET.extLossW, 0);
     const top = NET.tiers[NET.tiers.length - 1];
     const units = Math.max(1, Math.ceil((ports + NET.spare) / top[0]), Math.ceil(n.needW * NET.poeMargin / top[1]));
@@ -153,26 +190,33 @@ export function buildNetwork(p, C, b, o) {
     n.portsUsed = ports; n.portsFree = n.tier * n.qty - ports;
     if (n.needW * NET.poeMargin > n.budgetW) warn('e', 'nw_poe', { id: n.id, need: Math.round(n.needW * NET.poeMargin), budget: n.budgetW });
   }
-  // 4. links with lengths and the copper limits (installed link, and the whole channel with its cords)
+  for (const c of cams) if (camW(c) > NET.portW) warn('e', 'nw_portW', { id: 'n0', w: camW(c), max: NET.portW });
+  // 4. links: each camera once (to its device), each edge device once (to the cabinet). raw = metres used for the
+  //    totals (never shown when uncalibrated), m = shown metres or null.
   const links = [];
   const overOf = m => m + NET.cordsM > NET.channelM ? 'channel' : m > NET.linkM ? 'link' : '';
   for (const n of nodes) {
-    for (const id of n.cams) { const c = byId.get(id), m = runM(c, n, C); links.push({ from: id, to: n.id, kind: 'cam', media: 'cu', m: cal ? Math.round(m) : null, over: overOf(m) }); }
-    if (n.kind !== 'main') links.push({ from: n.id, to: 'n0', kind: 'up', media: n.uplink.media, m: n.uplink.m, over: n.uplink.media === 'cu' ? overOf(n._up) : '' });
+    for (const id of n.cams) { const c = byId.get(id), m = runM(c, n, C); links.push({ from: id, to: n.id, kind: 'cam', media: 'cu', raw: m, m: cal ? Math.round(m) : null, over: overOf(m), out: c.out === true }); }
+    if (n.kind !== 'main') links.push({ from: n.id, to: 'n0', kind: 'up', media: n.uplink.media, raw: n._up, m: n.uplink.m, over: n.uplink.media === 'cu' ? overOf(n._up) : '', inner: n.cams.some(isIn) });
   }
   const overLink = links.filter(l => l.media === 'cu' && l.over === 'link').length, overCh = links.filter(l => l.media === 'cu' && l.over === 'channel').length;
   if (overCh) warn('e', 'nw_channel', { n: overCh, m: NET.channelM });
   if (overLink) warn('w', 'nw_link', { n: overLink, m: NET.linkM });
-  // 5. recorder and storage (from the same BOM figures the report shows)
+  // 5. recorder and storage (the same figures as the equipment list), drives raw and after RAID, incoming bitrate
   const nv = b.rows.find(r => r.item === 'nvr'), hd = b.rows.find(r => r.item === 'hdd');
-  const used = b.total, chTot = nv.qty * nv.ch;
-  const rec = { qty: nv.qty, ch: nv.ch, used, free: chTot - used, hddQty: hd.qty, hddTb: hd.sizeTb, tb: b.storage.tbH, days: p.site ? p.site.days : undefined, overflow: !!hd.overflow };
+  const used = b.total, chTot = nv.qty * nv.ch, st = b.storage, per = hd.qty / nv.qty;
+  const daysOf = tb => st.tb > 0 ? Math.floor((p.site ? p.site.days : 0) * tb / st.tb) : 0;
+  const rawTb = hd.qty * hd.sizeTb;
+  const raid = (lose, min) => per >= min ? { usableTb: (per - lose) * hd.sizeTb * nv.qty, days: daysOf((per - lose) * hd.sizeTb * nv.qty), ok: (per - lose) * hd.sizeTb * nv.qty >= st.tbH } : null;
+  const rec = { qty: nv.qty, ch: nv.ch, used, free: chTot - used, hddQty: hd.qty, hddTb: hd.sizeTb, tb: st.tbH, needTb: st.tbH, rawTb, days: p.site ? p.site.days : undefined,
+    daysRaw: daysOf(rawTb), raid5: raid(1, 3), raid6: raid(2, 4), mbps: Math.round(st.mbps), overflow: !!hd.overflow };
   if (used > chTot) warn('e', 'nw_channels', { used, ch: chTot });
   if (rec.overflow) warn('e', 'nw_hdd', {});
-  // compatibility: every planner camera is an IP (PoE) camera; a DVR recorder or a switch without PoE cannot serve them
+  if (rec.raid5 && !rec.raid5.ok) warn('i', rec.raid5.days >= rec.days ? 'nw_raid5m' : 'nw_raid5', { d: rec.raid5.days, days: rec.days, u: rec.raid5.usableTb, need: Math.round(rec.needTb * 10) / 10 });
   if (p.net && p.net.recorder === 'dvr') warn('e', 'nw_dvr', {});
   // 6. main cabinet contents, size and backup power
-  const mainN = nodes[0], swQty = mainN.qty || 1, foN = nodes.filter(n => n.kind !== 'main' && n.uplink.media === 'fo').length;
+  const mainN = nodes[0], swQty = mainN.qty || 1, edgeN = nodes.filter(n => n.kind !== 'main');
+  const foN = edgeN.filter(n => n.uplink.media === 'fo').length;
   const ppQty = Math.max(1, Math.ceil((mainN.portsUsed - 1) / NET.ppPorts));
   const items = [{ k: 'nvr', qty: nv.qty, u: NET.nvrU[nv.ch] || 2 }, { k: 'mainSw', qty: swQty, u: 1 }, { k: 'pp', qty: ppQty, u: 1 }, { k: 'mgr', qty: ppQty, u: 1 }];
   if (foN) items.push({ k: 'odf', qty: 1, u: 1 });
@@ -181,24 +225,68 @@ export function buildNetwork(p, C, b, o) {
   const tierU = ACC.rackTiersU.find(u => u >= usedU + ACC.rackSpareU) || ACC.rackTiersU[ACC.rackTiersU.length - 1];
   const loadW = nv.qty * ACC.nvrW + swQty * NET.swW + mainN.needW + ACC.monitorW;
   const upsVA = ACC.upsTiersVA.find(v => v >= loadW / ACC.upsPf) || ACC.upsTiersVA[ACC.upsTiersVA.length - 1];
-  const cab = { items, u: usedU, tierU, upsVA, loadW: Math.round(loadW) };
-  // 7. cables
-  const sum = f => links.filter(f).reduce((s, l) => s + (l.m || 0), 0);
-  const cable = cal ? { camM: sum(l => l.kind === 'cam'), cuUpM: sum(l => l.kind === 'up' && l.media === 'cu'), foUpM: sum(l => l.kind === 'up' && l.media === 'fo'),
-    longest: Math.max(0, ...links.filter(l => l.kind === 'cam').map(l => l.m)) } : null;
+  const cab = { items, u: usedU, tierU, upsVA, loadW: Math.round(loadW), pp: ppQty };
+  // 7. totals for the equipment list, the accessories and the report: the drawn floor x floors (indoor parts only; an
+  //    outdoor camera is counted once, as bom.js / storage.js do). Upper floors get a floor switch at the cabinet's place
+  //    for the main switch's indoor cameras; the riser between floors is left to the technician (no length).
+  const mult = inner => (inner ? floors : 1);
+  const sumRaw = f => links.filter(f).reduce((s, l) => s + l.raw * (l.kind === 'cam' ? mult(!l.out) : mult(l.inner)), 0);
+  const camRaw = sumRaw(l => l.kind === 'cam'), cuUpRaw = sumRaw(l => l.kind === 'up' && l.media === 'cu'), foUpRaw = sumRaw(l => l.kind === 'up' && l.media === 'fo');
+  const edgeTiers = {};
+  for (const n of edgeN.filter(n => n.kind === 'sw')) { const q = mult(n.cams.some(isIn)); edgeTiers[n.tier] = (edgeTiers[n.tier] || 0) + q; }
+  let floorSw = null;
+  if (F) {
+    const inMain = mainN.cams.filter(isIn), inEdge = edgeN.filter(n => n.cams.some(isIn));
+    const need = inMain.reduce((s, id) => s + camW(byId.get(id)), 0) + inEdge.filter(n => n.kind === 'ext').reduce((s, n) => s + n.needW + NET.extLossW, 0);
+    const ports = inMain.length + inEdge.length + 1;
+    const t = tierFor(ports + NET.spare, need) || NET.tiers[NET.tiers.length - 1];
+    floorSw = { qty: F, ports: t[0], budgetW: t[1], used: ports };
+    warn('w', 'nw_floors', { n: floors });
+  }
+  const totals = {
+    main: { qty: swQty, ports: mainN.tier, budgetW: mainN.budgetW / swQty },
+    floorSw, edge: Object.keys(edgeTiers).map(Number).sort((a, c) => a - c).map(t => ({ ports: t, qty: edgeTiers[t], budgetW: NET.tiers.find(x => x[0] === t)[1] })),
+    ext: edgeN.filter(n => n.kind === 'ext').reduce((s, n) => s + mult(n.cams.some(isIn)), 0),
+    foLinks: edgeN.filter(n => n.uplink.media === 'fo').reduce((s, n) => s + mult(n.cams.some(isIn)), 0),
+    edgeBoxes: edgeN.filter(n => n.kind === 'sw').reduce((s, n) => s + mult(n.cams.some(isIn)), 0) + F,
+    risers: F, camRaw, cuUpRaw, foUpRaw, cuRaw: camRaw + cuUpRaw, pp: ppQty * (1 + (F ? F : 0))
+  };
+  // 8. cables shown (the drawn floor), and notes
+  const cable = cal ? { camM: Math.round(camRaw), cuUpM: Math.round(cuUpRaw), foUpM: Math.round(foUpRaw), longest: Math.max(0, ...links.filter(l => l.kind === 'cam').map(l => l.m)) } : null;
   if (!cal) warn('w', 'nw_nocal', {});
   if (!rack.ok) warn('w', 'nw_rack', {});
-  const edgeSw = nodes.filter(n => n.kind === 'sw'), exts = nodes.filter(n => n.kind === 'ext');
-  if (edgeSw.length) warn('i', 'nw_power', { n: edgeSw.length });
+  if (edgeN.some(n => n.kind === 'sw')) warn('i', 'nw_power', { n: totals.edgeBoxes - F });
   warn('i', 'nw_draft', {});
-  // 8. network part of the bill of quantities (generic; quantities only)
-  const boq = [{ k: 'cab', qty: 1, u: tierU }, { k: 'mainSw', qty: swQty, ports: mainN.tier, w: mainN.budgetW / swQty }];
-  const tiers = {}; for (const n of edgeSw) tiers[n.tier] = (tiers[n.tier] || 0) + 1;
-  for (const t of Object.keys(tiers).map(Number).sort((a, c) => a - c)) boq.push({ k: 'edgeSw', qty: tiers[t], ports: t, w: NET.tiers.find(x => x[0] === t)[1] });
-  if (edgeSw.length) boq.push({ k: 'edgeBox', qty: edgeSw.length, u: NET.edgeBoxU });
-  if (exts.length) boq.push({ k: 'ext', qty: exts.length });
-  if (foN) boq.push({ k: 'foPair', qty: foN }, { k: 'odf', qty: 1 }, { k: 'foCable', qty: foN, m: cable ? cable.foUpM : null });
-  boq.push({ k: 'pp', qty: ppQty }, { k: 'ups', qty: 1, va: upsVA }, { k: 'pdu', qty: 1 }, { k: 'mon', qty: 1 });
   for (const n of nodes) delete n._up;
-  return { rack, nodes, links, rec, cab, cable, boq, warn: W, cal };
+  return { rack, nodes, links, rec, cab, cable, totals, warn: W, cal, floors };
+}
+
+/** The saved places of the edge devices (stored with the confirmed cabinet, see app.js). */
+export function devPlaces(N) { return N.nodes.filter(n => n.kind !== 'main').map(n => ({ k: n.kind, x: n.x, y: n.y, cams: n.cams.slice() })); }
+
+/**
+ * One source for every quantity (acceptance 2027-01-02): the equipment list takes its switches, extenders, fibre,
+ * cable and cabinet from the network design; cameras, recorder and drives stay as calcBom made them (the network uses
+ * those same rows). Each cable is counted once: the camera cables (to their device) + the copper uplinks; the fibre
+ * uplinks are their own row. Uncalibrated: the lengths are kept for the conduit estimate but shown as unknown.
+ */
+export function applyNetwork(b, N, C) {
+  const T = N.totals, rows = [];
+  const cableM = Math.ceil(T.cuRaw / C.CABLE_ROUND_M) * C.CABLE_ROUND_M;
+  const boxes = b.total ? Math.max(1, Math.ceil(cableM / C.CABLE_BOX_M)) : 0;
+  for (const r of b.rows) {
+    if (r.item === 'poe') {
+      rows.push({ item: 'poe', role: 'main', qty: T.main.qty, ports: T.main.ports, budgetW: T.main.budgetW, ptz: r.ptz });
+      if (T.floorSw) rows.push({ item: 'poe', role: 'floor', qty: T.floorSw.qty, ports: T.floorSw.ports, budgetW: T.floorSw.budgetW });
+      for (const e of T.edge) rows.push({ item: 'poe', role: 'edge', qty: e.qty, ports: e.ports, budgetW: e.budgetW });
+      if (T.ext) rows.push({ item: 'ext', qty: T.ext });
+      if (T.edgeBoxes) rows.push({ item: 'edgeBox', qty: T.edgeBoxes, u: NET.edgeBoxU });
+    } else if (r.item === 'cable') {
+      rows.push({ item: 'cable', qty: N.cal ? boxes : null, meters: N.cal ? cableM : null, boxM: C.CABLE_BOX_M });
+      if (T.foLinks) rows.push({ item: 'fiber', qty: T.foLinks, meters: N.cal ? Math.ceil(T.foUpRaw / C.CABLE_ROUND_M) * C.CABLE_ROUND_M : null });
+    } else if (r.item === 'rack') rows.push({ item: 'rack', qty: 1, units: N.cab.tierU, va: N.cab.upsVA });
+    else rows.push(r);
+  }
+  const swN = T.main.qty + (T.floorSw ? T.floorSw.qty : 0) + T.edge.reduce((s, e) => s + e.qty, 0);
+  return { ...b, rows, cableM, boxes, cableKnown: N.cal, sw: T.main.ports, swN, budgetW: T.main.budgetW, net: N };
 }

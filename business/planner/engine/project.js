@@ -126,7 +126,13 @@ export function parseProject(obj, C) {
   out.nvr = { x: num(p.nvr && p.nvr.x, 0, W, 1), y: num(p.nvr && p.nvr.y, 0, H, 1) };
   // N1 (2027-01-02): network design state. Present only once the customer confirmed (or placed) the main cabinet, so a
   // project without it stays byte-identical. ok = the recorder's place is the cabinet's place.
-  if (p.net && typeof p.net === 'object' && p.net.ok === true) out.net = { ok: true };
+  if (p.net && typeof p.net === 'object' && p.net.ok === true) {
+    out.net = { ok: true };
+    // acceptance 2027-01-02: the places of the edge switches / PoE extenders saved with the confirmed cabinet
+    if (Array.isArray(p.net.dev)) out.net.dev = p.net.dev.slice(0, 60).filter(d => d && (d.k === 'sw' || d.k === 'ext'))
+      .map(d => ({ k: d.k, x: num(d.x, 0, W, 0), y: num(d.y, 0, H, 0),
+        cams: (Array.isArray(d.cams) ? d.cams : []).filter(id => typeof id === 'string' && /^[a-z]\d{1,7}$/.test(id)).slice(0, 60) }));
+  }
   const stt = p.state || {};
   out.state = { userEdited: !!stt.userEdited, autoDone: !!stt.autoDone, nextId: Math.max(Math.round(num(stt.nextId, 1, 1e7, 1)), maxId + 1) };
   // replace any rejected/duplicate ids with fresh ones
